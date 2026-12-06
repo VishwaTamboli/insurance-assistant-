@@ -104,7 +104,7 @@ export function useChat() {
 // when it concluded with an answer under the policy still in force in the member's
 // account (planCode and jurisdiction are per-request inputs, so a selector change drops
 // the old policy's context). Refusals/cancellations carry no answer text and don't count.
-function historyOf(turns: ChatTurn[], planCode: string, jurisdiction: string): HistoryTurn[] {
+function historyOf(turns: ChatTurn[], planCode?: string, jurisdiction?: string): HistoryTurn[] {
   return turns
     .filter(turn => turn.response
       && turn.cancelled === false

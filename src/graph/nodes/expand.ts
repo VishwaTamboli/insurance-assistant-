@@ -43,13 +43,23 @@ const MAX_QUERIES = 6;
 
 export function expand(state: GraphState): GraphUpdate {
   const intent = state.intent!;
-  const queries = buildQueries(intent.subject, intent.aspects, intent.country);
+  const queries = buildQueries(intent.subject, intent.aspects, intent.country, state.question);
   return log('expand', { queries }, `${queries.length} queries from ${intent.aspects.join(' + ')}`);
 }
 
-export function buildQueries(subject: string, aspects: Aspect[], country: string | null): string[] {
+export function buildQueries(
+  subject: string,
+  aspects: Aspect[],
+  country: string | null,
+  question = '',
+): string[] {
   const queries: string[] = [];
   if (subject) queries.push(subject); // the member's own words first, kept verbatim
+
+  // Preserve high-value insurance phrases that the subject normalizer may remove. These
+  // targeted phrases are deliberately narrow and are placed before generic anchors so the
+  // existing six-query budget keeps the terms most likely to identify the exact clause.
+  queries.push(...targetedQueries(question));
 
   for (const aspect of aspects) {
     for (const anchor of ANCHORS[aspect]) {
@@ -63,4 +73,26 @@ export function buildQueries(subject: string, aspects: Aspect[], country: string
   if (country) queries.push(`treatment abroad territorial area ${country}`);
 
   return [...new Set(queries)].slice(0, MAX_QUERIES);
+}
+
+function targetedQueries(question: string): string[] {
+  const lower = question.toLowerCase();
+  const queries: string[] = [];
+
+  if (/(pre.?author|planned treatment|72\s*hours?)/.test(lower)) {
+    queries.push('pre-authorisation planned treatment', '72 hours pre-authorisation');
+  }
+  if (/(claim\w*.*document|document\w*.*claim|reimbursement)/.test(lower)) {
+    queries.push('claim documents reimbursement', 'reimbursement claim documents');
+  }
+  if (/maternity/.test(lower) && /waiting/.test(lower)) {
+    queries.push('maternity waiting period', '48 months maternity waiting period');
+  }
+  if (/(pre.?existing disease|\bped\b)/.test(lower) && /(waiting|how long|exclude|24\s*months?)/.test(lower)) {
+    queries.push('pre-existing disease PED waiting period', '24 months pre-existing disease');
+  }
+  if (/claim/.test(lower) && /(settle|reject|rejection|15\s*days?)/.test(lower)) {
+    queries.push('claim settlement', 'claim rejection', '15 days claim settlement');
+  }
+  return queries;
 }

@@ -31,7 +31,10 @@ const SYSTEM_PROMPT = `You are a strict, independent claims auditor. Use only <e
 For every claim, verify its quote and flag unsupported wording, exclusions/limits/waiting periods that narrow or contradict it, and mixing policies, countries, or versions. Do not require a policy name when the cited evidence is clear.
 Use pass only when every claim holds; revise when this evidence can fix it; reject only when it cannot. Keep issues concise and confidence between 0 and 1.`;
 
-export async function auditDraft(state: GraphState): Promise<GraphUpdate> {
+export async function auditDraft(
+  state: GraphState,
+  callAudit: (prompt: string) => Promise<z.infer<typeof AuditSchema>> = defaultAuditCall,
+): Promise<GraphUpdate> {
   const { claims } = state.draft;
   // Nothing to audit: the evidence didn't answer the question (or nothing was retrieved).
   // Deterministic reject → the graph routes to human review, and no invented answer exists.
@@ -40,12 +43,16 @@ export async function auditDraft(state: GraphState): Promise<GraphUpdate> {
   }
 
   const chunksById = new Map(state.evidence.map((hit) => [hit.id, hit]));
-  const humanPrompt = prompt(state);
+  const humanPrompt = buildAuditPrompt(state);
+  const citedEvidenceCount = state.evidence.filter((hit) => state.draft.claims.some((claim) => claim.chunkIds.includes(hit.id))).length;
+  console.log(`[auditDraft] promptTokensApprox=${approximateTokens(SYSTEM_PROMPT.length + humanPrompt.length)} claims=${claims.length} evidenceChunks=${citedEvidenceCount}`);
   const started = performance.now();
-  const parsed = await auditChatModel().withStructuredOutput(AuditSchema).invoke([
-    ['system', SYSTEM_PROMPT],
-    ['human', humanPrompt],
-  ], llmAttemptConfig());
+  let parsed: z.infer<typeof AuditSchema>;
+  try {
+    parsed = await callAudit(humanPrompt);
+  } catch (error) {
+    return providerUnavailable(error, claims.length);
+  }
   logModelTiming('auditDraft', AUDIT_CHAT_MODEL, SYSTEM_PROMPT.length + humanPrompt.length, parsed, started);
 
   // Issues the model may not know about: a quote it never checked against the chunk text
@@ -79,7 +86,26 @@ export async function auditDraft(state: GraphState): Promise<GraphUpdate> {
   return report({ verdict, issues, confidence });
 }
 
-function prompt(state: GraphState): string {
+async function defaultAuditCall(humanPrompt: string): Promise<z.infer<typeof AuditSchema>> {
+  return auditChatModel().withStructuredOutput(AuditSchema).invoke([
+    ['system', SYSTEM_PROMPT],
+    ['human', humanPrompt],
+  ], llmAttemptConfig());
+}
+
+function providerUnavailable(error: unknown, claimCount: number): GraphUpdate {
+  const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+  const reason = status === 429
+    ? 'Groq audit provider rate limit/quota exceeded (HTTP 429).'
+    : 'Groq audit provider is unavailable.';
+  return report({
+    verdict: 'reject',
+    issues: [{ claimIndex: Math.min(claimCount - 1, 0), problem: `${reason} Human review is required.`, severity: 'high' }],
+    confidence: 0,
+  });
+}
+
+export function buildAuditPrompt(state: GraphState): string {
   const claims = state.draft.claims
     .map((claim, index) =>
       `Claim ${index + 1}: ${claim.text}\n  quoted: "${claim.quote}"\n  cited chunk id: ${claim.chunkIds.join(', ')}`)
@@ -90,7 +116,25 @@ function prompt(state: GraphState): string {
     ? `\nMissing-information question about "${state.intent?.subject ?? ''}": nearby claims may be valid context; do not reject them for not covering that subject.\n`
     : '';
 
-  return `Question: ${state.question}${framing}\n\nClaims:\n${claims}\n\n<evidence>\n${state.evidence.map((hit) => `[${hit.id} | ${hit.section}]\n${evidenceBody(hit.content)}`).join('\n\n')}\n</evidence>`;
+  const citedIds = new Set(state.draft.claims.flatMap((claim) => claim.chunkIds));
+  const relevantEvidence = state.evidence.filter((hit) => citedIds.has(hit.id));
+  const evidence = relevantEvidence.map((hit) => {
+    const page = hit.page === undefined
+      ? ''
+      : hit.pageEnd !== undefined && hit.pageEnd !== hit.page
+        ? ` | pages ${hit.page}-${hit.pageEnd}`
+        : ` | page ${hit.page}`;
+    const metadata = [hit.sourceFilename, hit.documentType, hit.insurer, hit.product]
+      .filter((value): value is string => Boolean(value))
+      .join(' | ');
+    return `[${hit.id} | ${metadata}${page}${hit.section ? ` | ${hit.section}` : ''}]\n${evidenceBody(hit.content)}`;
+  }).join('\n\n');
+
+  return `Question: ${state.question}${framing}\n\nClaims:\n${claims}\n\n<evidence>\n${evidence}\n</evidence>`;
+}
+
+function approximateTokens(textLength: number): number {
+  return Math.ceil(textLength / 4);
 }
 
 function evidenceBody(content: string): string {

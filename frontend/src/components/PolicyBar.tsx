@@ -1,4 +1,6 @@
 import type { PolicyInfo } from '../api/types';
+import type { ProductDocumentSelector } from '../api/types';
+import { DocumentPicker } from './DocumentPicker';
 
 // The policy that governs the answer, and the member's plan picker before any question.
 // The plan list is presentational only: the API decides whether a plan has a policy.
@@ -11,9 +13,11 @@ interface Props {
   jurisdiction: string;
   onPlanChange: (planCode: string) => void;
   onJurisdictionChange: (jurisdiction: string) => void;
+  document: ProductDocumentSelector;
+  onDocumentChange: (document: ProductDocumentSelector) => void;
 }
 
-export function PolicyBar({ planCode, jurisdiction, onPlanChange, onJurisdictionChange }: Props) {
+export function PolicyBar({ planCode, jurisdiction, onPlanChange, onJurisdictionChange, document, onDocumentChange }: Props) {
   return (
     <div className="policy-picker">
       <label className="picker-field">
@@ -44,6 +48,7 @@ export function PolicyBar({ planCode, jurisdiction, onPlanChange, onJurisdiction
           ))}
         </select>
       </label>
+      <DocumentPicker value={document} onChange={onDocumentChange} />
       <PolicyLabel policy={null} planCode={planCode} jurisdiction={jurisdiction} />
     </div>
   );

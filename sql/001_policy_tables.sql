@@ -16,6 +16,33 @@ CREATE TABLE IF NOT EXISTS policy_documents (
   UNIQUE (plan_code, jurisdiction, version)
 );
 
+-- Product source documents (wording/CIS) do not have a member plan code or policy
+-- period. Keep those legacy fields for customer schedules, but allow product documents
+-- to be represented without inventing customer-specific values.
+ALTER TABLE policy_documents ALTER COLUMN plan_code DROP NOT NULL;
+ALTER TABLE policy_documents ALTER COLUMN jurisdiction DROP NOT NULL;
+ALTER TABLE policy_documents ALTER COLUMN version DROP NOT NULL;
+ALTER TABLE policy_documents ALTER COLUMN effective_from DROP NOT NULL;
+ALTER TABLE policy_documents DROP CONSTRAINT IF EXISTS policy_documents_plan_code_jurisdiction_version_key;
+CREATE UNIQUE INDEX IF NOT EXISTS policy_documents_schedule_identity_idx
+  ON policy_documents (plan_code, jurisdiction, version)
+  WHERE plan_code IS NOT NULL AND jurisdiction IS NOT NULL AND version IS NOT NULL;
+
+-- Product-level source provenance. A CIS is never a customer policy schedule.
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS document_type varchar(32) NOT NULL DEFAULT 'POLICY_WORDING';
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS insurer text;
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS product text;
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS product_variant text;
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS uin varchar(64);
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS source_filename text;
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS page_count integer;
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS related_wording_document_id uuid REFERENCES policy_documents(id);
+ALTER TABLE policy_documents ADD COLUMN IF NOT EXISTS extraction_status varchar(32) DEFAULT 'PENDING';
+CREATE UNIQUE INDEX IF NOT EXISTS policy_documents_source_identity_idx
+  ON policy_documents (document_type, source_filename) WHERE source_filename IS NOT NULL;
+CREATE INDEX IF NOT EXISTS policy_documents_product_scope_idx
+  ON policy_documents (insurer, product, product_variant, uin, document_type);
+
 -- Compatibility for databases created before policy_documents.title was added.
 ALTER TABLE policy_documents
   ADD COLUMN IF NOT EXISTS title text;

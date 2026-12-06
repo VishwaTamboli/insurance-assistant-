@@ -4,11 +4,25 @@
 
 export interface AnswerRequest {
   question: string;
-  planCode: string;
-  jurisdiction: string;
+  planCode?: string;
+  jurisdiction?: string;
+  document?: ProductDocumentSelector;
   // Optional, additive: previous turns of this conversation, most recent last. The server
   // resolves follow-up questions against them; omitting it changes nothing.
   history?: HistoryTurn[];
+}
+
+export type ProductDocumentType = 'POLICY_WORDING' | 'CUSTOMER_INFORMATION_SHEET' | 'POLICY_SCHEDULE';
+
+// Keep this wire shape aligned with the backend ProductDocumentSelector. The UI only
+// exposes approved PDF filenames; metadata filters remain available to future clients.
+export interface ProductDocumentSelector {
+  sourceFilename?: string;
+  insurer?: string;
+  product?: string;
+  uin?: string;
+  documentType?: ProductDocumentType;
+  productVariant?: string | null;
 }
 
 export interface HistoryTurn {
@@ -31,6 +45,12 @@ export interface Source {
   section: string;
   content: string;
   score: number;
+  documentType?: string;
+  sourceFilename?: string;
+  page?: number;
+  pageEnd?: number;
+  insurer?: string;
+  product?: string;
 }
 
 // The three ways a run can end (see the backend contract):

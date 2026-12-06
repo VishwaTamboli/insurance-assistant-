@@ -5,9 +5,10 @@ import { useState } from 'react';
 interface Props {
   disabled: boolean;
   onSubmit: (question: string) => void;
+  placeholder?: string;
 }
 
-export function Composer({ disabled, onSubmit }: Props) {
+export function Composer({ disabled, onSubmit, placeholder = 'Ask about your cover, pre-authorisation or waiting periods…' }: Props) {
   const [draft, setDraft] = useState('');
   const allows = !disabled && draft.trim().length > 0;
 
@@ -33,7 +34,7 @@ export function Composer({ disabled, onSubmit }: Props) {
           }
         }}
         rows={1}
-        placeholder="Ask about your cover, pre-authorisation or waiting periods…"
+        placeholder={placeholder}
         aria-label="Your insurance question"
         className="composer-input"
       />
@@ -42,7 +43,7 @@ export function Composer({ disabled, onSubmit }: Props) {
         disabled={!allows}
         className="send-button"
       >
-        <span aria-hidden="true">{disabled ? '◌' : '↑'}</span>{disabled ? 'Checking…' : 'Send'}
+        <span aria-hidden="true">{disabled ? '◌' : '↑'}</span><span>{disabled ? 'Checking…' : 'Send'}</span>
       </button>
     </form>
   );

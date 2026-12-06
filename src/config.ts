@@ -22,4 +22,7 @@ export const config = {
   get googleApiKey() {
     return required('GOOGLE_API_KEY');
   },
+  get groqApiKey() {
+    return required('GROQ_API_KEY');
+  },
 };

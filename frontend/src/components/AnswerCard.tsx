@@ -27,12 +27,6 @@ export function AnswerCard({ response }: { response: AnswerResponse }) {
 
       <AnswerMarkdown text={response.answer} citationPrefix={citationPrefix} />
 
-      {response.status === 'answered' && response.unanswered.length > 0 && (
-        <p className="unanswered-note">
-          Your policy doesn't answer part of this question. Our team can check the rest:
-        </p>
-      )}
-
       {response.citations.length > 0 && <Citations citations={response.citations} citationPrefix={citationPrefix} />}
       {response.sources.length > 0 && <Sources sources={response.sources} />}
       {response.audit && (
@@ -86,7 +80,14 @@ function Sources({ sources }: { sources: AnswerResponse['sources'] }) {
       <div className="source-list">
         {sources.map(source => (
           <details key={source.id} className="source-item">
-            <summary className="policy-section-heading">{source.section}<span aria-hidden="true">⌄</span></summary>
+            <summary className="policy-section-heading">
+              <span className="source-icon" aria-hidden="true">▤</span>
+              <span className="source-heading-text">
+                <strong>{source.sourceFilename ?? 'Policy document'}</strong>
+                <small>{source.documentType?.replaceAll('_', ' ') ?? 'Policy evidence'}{source.page !== undefined ? ` · page ${source.page}${source.pageEnd && source.pageEnd !== source.page ? `–${source.pageEnd}` : ''}` : ''}</small>
+              </span>
+              <span className="source-chevron" aria-hidden="true">⌄</span>
+            </summary>
             <p>{source.content}</p>
           </details>
         ))}

@@ -1,6 +1,7 @@
 import type { Claim } from '../state.ts';
 import type { Format, FormatKind } from '../understanding.ts';
 import type { SearchHit } from '../../retrieval/search.ts';
+import { normalize } from './quote-check.ts';
 
 // The deterministic answer renderers from the question-understanding phase (Phase 7),
 // moved here unchanged. The synthesizer LLM now writes the answer itself (guide step 4);
@@ -111,4 +112,34 @@ export function sectionLookup(state: { evidence: SearchHit[] }): (chunkId: strin
 export function policyLookup(state: { queryEvidence: { documentTitle?: string; hits: SearchHit[] }[] } & { evidence: SearchHit[] }): (chunkId: string) => string {
   return (chunkId) => state.queryEvidence.find(({ hits }) => hits.some((hit) => hit.id === chunkId))?.documentTitle
     ?? 'your policy';
+}
+
+/** A citation string built only from one retrieved hit's stored metadata. */
+export function formatSourceCitation(hit: SearchHit): string {
+  if (!hit.sourceFilename) return hit.section;
+
+  const identity = [hit.sourceFilename, hit.documentType, hit.insurer, hit.product]
+    .filter((value): value is string => Boolean(value));
+  const page = hit.page === undefined
+    ? null
+    : hit.pageEnd !== undefined && hit.pageEnd !== hit.page
+      ? `PDF pages ${hit.page}–${hit.pageEnd}`
+      : `PDF page ${hit.page}`;
+  return [...identity, page, hit.section].filter((value): value is string => Boolean(value)).join(' — ');
+}
+
+/** Map internal section citations back to the retrieved evidence that supplied them. */
+export function formatRetrievedCitations(state: {
+  final?: { citations: string[] };
+  evidence: SearchHit[];
+  draft?: { claims: Claim[] };
+}): string[] {
+  return (state.final?.citations ?? []).flatMap((citation) => {
+    const candidates = state.evidence.filter((candidate) => candidate.section === citation);
+    const hit = candidates.find((candidate) => state.draft?.claims.some((claim) =>
+      claim.chunkIds.includes(candidate.id)
+      && claim.quote.length > 0
+      && normalize(candidate.content).includes(normalize(claim.quote))));
+    return hit ? [formatSourceCitation(hit)] : [];
+  });
 }

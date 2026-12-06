@@ -3,11 +3,11 @@ import { chunkPolicy } from '../ingestion/chunk.ts';
 import { policiesDir, readPolicyFile } from '../ingestion/policy-file.ts';
 import { embedChunks, embedQuery } from './embeddings.ts';
 
-// A first look at embeddings: embed Gold FR 2026's chunks and two questions, then rank
+// A first look at embeddings: embed the first remaining lesson policy's chunks and two questions, then rank
 // the chunks by how close their meaning is to each question. That's vector search done
 // by hand, in memory; piece 6 lets Postgres do it. Costs a tiny fraction of a cent.
 
-const { body } = await readPolicyFile(join(policiesDir, 'gold-fr-2026.md'));
+const { body } = await readPolicyFile(join(policiesDir, 'silver-fr-2026.md'));
 const chunks = await chunkPolicy(body);
 const chunkVectors = await embedChunks(chunks.map((chunk) => chunk.content));
 

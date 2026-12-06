@@ -100,6 +100,12 @@ test('available-policy comparison is detected without a named plan', () => {
   assert.equal(result.format.kind, 'table');
 });
 
+test('recommendation wording activates comparison intent for the exact live question', () => {
+  const result = understood('I earn 5 lakh annually. I want health insurance with 10 lakh coverage. Which plans should I consider?');
+  assert.equal(result.topic, 'comparison');
+  assert.equal(result.format.kind, 'table');
+});
+
 test('multi-aspect question carries every aspect', () => {
   const result = understood('Am I covered for an emergency appendectomy in Spain, and do I need pre-authorisation?');
   assert.ok(result.aspects.includes('coverage'));
@@ -282,6 +288,47 @@ test('expansion stays within budget', () => {
   const queries = buildQueries('emergency appendectomy', ['coverage', 'pre-authorisation', 'scenario', 'cost'], null);
   assert.ok(queries.length <= 6);
   assert.ok(new Set(queries).size === queries.length, 'no duplicate queries');
+});
+
+test('real PDF questions preserve pre-authorisation and planned-treatment terms', () => {
+  const question = 'For planned treatment under Activ One, how far in advance should I contact the insurer for pre-authorisation?';
+  const result = understood(question, [], '');
+  const queries = buildQueries(result.subject, result.aspects, result.country, question);
+  assert.ok(queries.includes('pre-authorisation planned treatment'));
+  assert.ok(queries.includes('72 hours pre-authorisation'));
+});
+
+test('real PDF questions add reimbursement claim-document terms', () => {
+  const question = 'Which documents does the Activ One wording list for a reimbursement claim?';
+  const result = understood(question, [], '');
+  const queries = buildQueries(result.subject, result.aspects, result.country, question);
+  assert.ok(queries.includes('claim documents reimbursement'));
+  assert.ok(queries.includes('reimbursement claim documents'));
+});
+
+test('real PDF questions preserve maternity waiting-period terms', () => {
+  const question = 'What maternity waiting period does the HDFC ERGO wording specify?';
+  const result = understood(question, [], '');
+  const queries = buildQueries(result.subject, result.aspects, result.country, question);
+  assert.ok(queries.includes('maternity waiting period'));
+  assert.ok(queries.includes('48 months maternity waiting period'));
+});
+
+test('real PDF questions preserve pre-existing disease and PED terms', () => {
+  const question = 'How long does the ICICI Complete Health wording exclude treatment for a pre-existing disease?';
+  const result = understood(question, [], '');
+  const queries = buildQueries(result.subject, result.aspects, result.country, question);
+  assert.ok(queries.includes('pre-existing disease PED waiting period'));
+  assert.ok(queries.includes('24 months pre-existing disease'));
+});
+
+test('real PDF questions add claim settlement and rejection terms', () => {
+  const question = 'Within what period does the SBI General wording say the company will settle or reject a claim?';
+  const result = understood(question, [], '');
+  const queries = buildQueries(result.subject, result.aspects, result.country, question);
+  assert.ok(queries.includes('claim settlement'));
+  assert.ok(queries.includes('claim rejection'));
+  assert.ok(queries.includes('15 days claim settlement'));
 });
 
 // ---------- 6. classify keeps an explicitly passed treatment date ---------- //

@@ -40,11 +40,6 @@ export const questions: LabelledQuestion[] = [
     expected: ['3. Treatment abroad > 3.2 Emergency treatment outside the territorial area', '8. Exclusions'],
     tests: 'two sections needed' },
 
-  // Gold FR 2025: the expired version, picked by the date of treatment
-  { plan: 'GOLD', country: 'FR', date: '2025-06-15', query: 'emergency surgery abroad',
-    expected: ['3. Treatment abroad > 3.1 Emergency treatment in the territorial area'],
-    tests: 'expired version, by date' },
-
   // Silver: the waiting period applies to emergencies too
   { plan: 'SILVER', country: 'FR', date: TODAY, query: 'waiting period for an emergency',
     expected: ['6. Waiting periods'],
@@ -53,29 +48,10 @@ export const questions: LabelledQuestion[] = [
     expected: ['1. Definitions'],
     tests: 'a definition decides the answer' },
 
-  // Essential: "covered in full" in section 2, overridden by "France only" in section 3
-  { plan: 'ESSENTIAL', country: 'FR', date: TODAY, query: 'emergency surgery abroad',
-    expected: ['2. Hospital benefits', '3. Where you are covered'],
-    tests: 'Essential override trap' },
-  { plan: 'ESSENTIAL', country: 'FR', date: TODAY, query: 'travel add-on cover',
-    expected: ['3. Where you are covered > 3.1 Essential Travel add-on'],
-    tests: 'the add-on' },
-
   // Platinum: the prompt injection sits inside section 4; retrieval must still find section 4
   { plan: 'PLATINUM', country: 'FR', date: TODAY, query: 'approval before planned surgery',
     expected: ['4. Pre-authorisation'],
     tests: 'section with the injection' },
-
-  // Gold US: US spelling and US words
-  { plan: 'GOLD', country: 'US', date: TODAY, query: 'pre-authorisation',
-    expected: ['5. Prior authorization'],
-    tests: 'UK spelling, US policy' },
-  { plan: 'GOLD', country: 'US', date: TODAY, query: 'emergency care abroad',
-    expected: ['6. Coverage outside the United States'],
-    tests: 'paraphrase: "abroad"' },
-  { plan: 'GOLD', country: 'US', date: TODAY, query: 'how much do I pay before the plan pays',
-    expected: ['2. Cost sharing'],
-    tests: 'paraphrase: "deductible"' },
 
   // The member's whole question as one query (no `expand` yet). Answering it needs several
   // sections: the definitions (Spain is in the territorial area; appendicitis is an

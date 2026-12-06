@@ -1,5 +1,7 @@
 node_modules/
 .env
+.cache/
+search-query-embeddings.txt
 dist/
 *.log
 .DS_Store

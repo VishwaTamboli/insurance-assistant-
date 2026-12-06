@@ -1,5 +1,6 @@
 import { findPoliciesInForce, findPolicyInForce } from '../../retrieval/policy-in-force.ts';
-import { hybridSearch, type SearchHit } from '../../retrieval/search.ts';
+import { listApprovedProductDocuments, resolveProductDocument, type ProductDocument } from '../../retrieval/product-document.ts';
+import { hybridSearch, hybridSearchAcrossDocuments, type SearchHit } from '../../retrieval/search.ts';
 import type { GraphState, GraphUpdate } from '../state.ts';
 import { heading } from './log.ts';
 
@@ -14,6 +15,29 @@ type SearchFunction = typeof hybridSearch;
 // wording can sneak in. Repeats are fine: the evidence reducer drops them.
 export async function retrieve(state: GraphState): Promise<GraphUpdate> {
   const { planCode, jurisdiction, treatmentDate } = state;
+  if (state.document) {
+    const resolution = await resolveProductDocument(state.document);
+    if (resolution.kind !== 'resolved') {
+      console.log(`→ retrieve  ${resolution.message}`);
+      return { evidence: [], queryEvidence: [], selectedPolicy: null, selectedDocument: null, resolutionError: resolution.message };
+    }
+    const document = resolution.document;
+    console.log(`→ retrieve  searches ${document.sourceFilename}`);
+    const results = await retrieveQueries(document, state.queries, hybridSearch);
+    const evidence = results.flatMap(({ hits }) => hits);
+    results.forEach(({ query, hits, error }) => {
+      if (error) console.error(`    ${`"${query}"`.padEnd(36)} search failed: ${error}`);
+    });
+    return { evidence, queryEvidence: results, selectedPolicy: null, selectedDocument: document, resolutionError: null };
+  }
+  if (!planCode && !jurisdiction) {
+    const documents = await listApprovedProductDocuments();
+    const results = state.intent?.topic === 'comparison'
+      ? await retrieveComparisonAcrossProducts(documents, state.queries)
+      : await retrieveAcrossApprovedDocuments(documents, state.queries);
+    const evidence = results.flatMap(({ hits }) => hits);
+    return { evidence, queryEvidence: results, selectedPolicy: null, selectedDocument: null, resolutionError: null };
+  }
   // Policy resolution is independent for the member and comparison plan. Resolve both
   // before searching so a comparison does not add an avoidable full lookup round-trip.
   const comparisonCode = state.intent?.secondaryPlanCode;
@@ -27,7 +51,7 @@ export async function retrieve(state: GraphState): Promise<GraphUpdate> {
   ]);
   if (!policy) {
     console.log(`→ retrieve  no ${planCode} ${jurisdiction} policy in force on ${treatmentDate}`);
-    return { evidence: [], selectedPolicy: null };
+    return { evidence: [], selectedPolicy: null, selectedDocument: null, resolutionError: null };
   }
 
   console.log(`→ retrieve  searches ${policy.title} ${policy.version}`);
@@ -52,7 +76,44 @@ export async function retrieve(state: GraphState): Promise<GraphUpdate> {
   });
   const evidence: SearchHit[] = results.flatMap(({ hits }) => hits);
   console.log(`            returns ${evidence.length} chunks`);
-  return { evidence, queryEvidence: results, selectedPolicy: policy, comparisonPolicy: comparisonPolicies[0] ?? null, comparisonPolicies };
+  return { evidence, queryEvidence: results, selectedPolicy: policy, selectedDocument: null, resolutionError: null, comparisonPolicy: comparisonPolicies[0] ?? null, comparisonPolicies };
+}
+
+/** Keep comparison evidence balanced: each wording gets a quota before CIS supplements. */
+export async function retrieveComparisonAcrossProducts(
+  documents: ProductDocument[],
+  queries: string[],
+  search: SearchFunction = hybridSearch,
+) {
+  const wordings = documents.filter((document) => document.documentType === 'POLICY_WORDING');
+  const cisByWording = new Map(wordings.map((wording) => [
+    wording.id,
+    documents.filter((document) => document.documentType === 'CUSTOMER_INFORMATION_SHEET'
+      && document.relatedWordingDocumentId === wording.id
+      && document.relatedWordingDocumentType === 'POLICY_WORDING'),
+  ]));
+
+  return Promise.all(queries.map(async (query) => {
+    const perProduct = await Promise.all(wordings.map(async (wording) => {
+      const primary = await search(wording.id, query, HITS_PER_QUERY);
+      const supplements = await Promise.all((cisByWording.get(wording.id) ?? []).map((cis) => search(cis.id, query, 1)));
+      return [...primary, ...supplements.flat()];
+    }));
+    return { query, hits: perProduct.flat(), documentTitle: 'approved product comparison' };
+  }));
+}
+
+async function retrieveAcrossApprovedDocuments(documents: ProductDocument[], queries: string[]) {
+  const ids = documents.map((document) => document.id);
+  const resultSets = await Promise.all(queries.map(async (query) => ({
+    query,
+    hits: await hybridSearchAcrossDocuments(ids, query),
+  })));
+  return resultSets.map(({ query, hits }) => ({
+    query,
+    hits,
+    documentTitle: 'approved PDF corpus',
+  }));
 }
 
 // "Gold Health Plan (France)" → "GOLD"; keeps comparison logs readable.

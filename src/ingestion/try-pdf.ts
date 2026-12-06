@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { chunkPolicy, type Chunk } from './chunk.ts';
 import { extractPdfText, restoreHeadings } from './pdf-text.ts';
-import { policiesDir, readPolicyFile } from './policy-file.ts';
+import { policiesDir } from './policy-file.ts';
 
 // The PDF path, as a dry run: no Gemini call, no database.
 // policies/pdf/gold-fr-2026.pdf is gold-fr-2026.md printed to PDF, without its header.
@@ -28,8 +28,6 @@ restored.forEach((chunk, index) => {
   console.log(`chunk ${index}`.padEnd(10), chunk.metadata.section || '(no heading)');
 });
 
-// Same sections as the Markdown version? Chunk 0 is skipped in both: the Markdown file's
-// title is a "#" heading, while the PDF's title is plain text.
-const markdown = await chunkPolicy((await readPolicyFile(join(policiesDir, 'gold-fr-2026.md'))).body);
-const sections = (chunks: Chunk[]) => chunks.slice(1).map((chunk) => chunk.metadata.section).join('|');
-console.log(`\nSame sections as gold-fr-2026.md: ${sections(restored) === sections(markdown) ? 'yes' : 'no'}`);
+// The former Markdown comparison fixture was retired. Keep this as a PDF-only
+// extraction/chunking probe; it must not depend on a deleted fictional source.
+console.log('\nMarkdown comparison: retired source unavailable');

@@ -39,9 +39,6 @@ export async function handleAskStream(
 
   res.writeHead(200, STREAM_HEADERS);
 
-  const graphInput = graphInputOf(input);
-  const events = await app.stream(graphInput, { streamMode: 'updates' });
-
   // The state accumulated so far. Applying the graph's own reducers to each update keeps
   // it identical to the final state app.invoke would return, so the last event can use
   // the same mapper as POST /api/ask without duplicating any reduction logic.
@@ -49,6 +46,11 @@ export async function handleAskStream(
   let failed = false; // set when an error event was sent: no final event after that
 
   try {
+    // Keep stream creation inside the same error boundary as iteration. LangGraph can
+    // fail before returning an async iterable (for example on a database connection or
+    // provider setup error); headers have already been sent, so that failure must become
+    // an SSE error event instead of an empty, abruptly closed response.
+    const events = await app.stream(graphInputOf(input), { streamMode: 'updates' });
     for await (const chunk of events) {
       if (closed) break;
 
@@ -97,7 +99,7 @@ function mergeUpdate(partial: Partial<GraphState>, update: GraphUpdate): void {
   if (update.queryEvidence) partial.queryEvidence = [...(partial.queryEvidence ?? []), ...unwrap(update.queryEvidence)];
   if (update.revisions) partial.revisions = addRevisions(partial.revisions ?? 0, unwrap(update.revisions));
   // Channels without a reducer keep the last value a node wrote to them.
-  for (const field of ['intent', 'treatmentDate', 'queries', 'selectedPolicy', 'draft', 'audit', 'final'] as const) {
+  for (const field of ['intent', 'treatmentDate', 'queries', 'selectedPolicy', 'selectedDocument', 'resolutionError', 'draft', 'audit', 'final'] as const) {
     if (update[field] !== undefined) (partial as Record<string, unknown>)[field] = update[field];
   }
 }
@@ -111,7 +113,7 @@ function nodeEvents(node: string, update: GraphUpdate): SseEvent[] {
     case 'retrieve': {
       const events: SseEvent[] = [{ event: 'stage', data: { stage: 'retrieve' } }];
       // Either the resolved document or null (no policy in force — a human-review run).
-      if ('selectedPolicy' in update) events.push({ event: 'policy', data: { policy: update.selectedPolicy ?? null } });
+      if ('selectedPolicy' in update || 'selectedDocument' in update) events.push({ event: 'policy', data: { policy: update.selectedPolicy ?? null, document: update.selectedDocument ?? null, clarificationError: update.resolutionError ?? null } });
       return events;
     }
     case 'auditDraft':

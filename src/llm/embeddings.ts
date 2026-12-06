@@ -1,57 +1,102 @@
+import { appendFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import {
-  GoogleGenerativeAIEmbeddings,
-  type GoogleGenerativeAIEmbeddingsParams,
-} from '@langchain/google-genai';
-import { config } from '../config.ts';
+  AutoModel,
+  AutoTokenizer,
+  env,
+  type PreTrainedModel,
+  type PreTrainedTokenizer,
+} from '@huggingface/transformers';
 
-// Changing either of these means embedding every chunk again: vectors from different
-// models (or of different sizes) can't be compared with each other.
-export const EMBEDDING_MODEL = 'gemini-embedding-001';
+// EmbeddingGemma's query and document prompts are part of the model's retrieval
+// contract. Changing either prompt requires rebuilding every stored document vector.
+export const EMBEDDING_MODEL = 'onnx-community/embeddinggemma-300m-ONNX';
 export const EMBEDDING_DIMENSIONS = 768; // must match vector(768) in sql/001_policy_tables.sql
+const MAX_INPUT_TOKENS = 2048;
+const QUERY_PREFIX = 'task: search result | query: ';
+const DOCUMENT_PREFIX = 'title: none | text: ';
+const QUERY_EMBEDDINGS_LOG = resolve('search-query-embeddings.txt');
 
-// The wrapper types taskType with an enum from Google's SDK that it doesn't re-export,
-// so we take the type from the wrapper's own options instead.
-type TaskType = NonNullable<GoogleGenerativeAIEmbeddingsParams['taskType']>;
+// Keep model files outside node_modules and reuse them across process restarts.
+env.cacheDir = resolve(process.env.EMBEDDING_CACHE_DIR ?? '.cache/transformers');
+env.logLevel = 40; // errors only; application startup logs the important milestones.
 
-// Gemini embeds a text differently depending on its job: a chunk that will be searched,
-// or a query that searches. So we keep one embedder for each.
-const chunkEmbedder = new GoogleGenerativeAIEmbeddings({
-  apiKey: config.googleApiKey,
-  model: EMBEDDING_MODEL,
-  taskType: 'RETRIEVAL_DOCUMENT' as TaskType,
-  outputDimensionality: EMBEDDING_DIMENSIONS,
-});
+let tokenizer: PreTrainedTokenizer | null = null;
+let model: PreTrainedModel | null = null;
+let initialization: Promise<void> | null = null;
 
-const queryEmbedder = new GoogleGenerativeAIEmbeddings({
-  apiKey: config.googleApiKey,
-  model: EMBEDDING_MODEL,
-  taskType: 'RETRIEVAL_QUERY' as TaskType,
-  outputDimensionality: EMBEDDING_DIMENSIONS,
-});
+/** Load the tokenizer and ONNX session exactly once before serving requests. */
+export function initializeEmbeddings(): Promise<void> {
+  if (initialization) return initialization;
 
-// Sent in batches of up to 100 texts per request.
-// (LangChain calls any text a "document"; in this project a document is a whole policy.)
+  initialization = (async () => {
+    const started = performance.now();
+    console.log(`[embeddings] loading ${EMBEDDING_MODEL}...`);
+    const [loadedTokenizer, loadedModel] = await Promise.all([
+      AutoTokenizer.from_pretrained(EMBEDDING_MODEL),
+      AutoModel.from_pretrained(EMBEDDING_MODEL, { dtype: 'fp32' }),
+    ]);
+    tokenizer = loadedTokenizer;
+    model = loadedModel;
+    console.log(`[embeddings] model ready in ${Math.round(performance.now() - started)}ms`);
+  })().catch((error) => {
+    initialization = null;
+    throw error;
+  });
+
+  return initialization;
+}
+
 export async function embedChunks(texts: string[]): Promise<number[][]> {
-  const vectors = await chunkEmbedder.embedDocuments(texts);
-  vectors.forEach(checkSize);
-  return vectors;
+  return embedTexts(texts.map((text) => DOCUMENT_PREFIX + text));
 }
 
 export async function embedQuery(text: string): Promise<number[]> {
-  const vector = await queryEmbedder.embedQuery(text);
-  checkSize(vector);
+  const [vector] = await embedTexts([QUERY_PREFIX + text]);
+  void appendFile(
+    QUERY_EMBEDDINGS_LOG,
+    `${new Date().toISOString()}\nquery: ${text}\nembedding: [${vector.join(', ')}]\n\n`,
+    'utf8',
+  ).catch((error: unknown) => {
+    console.warn('[embeddings] failed to write query embedding log:', error);
+  });
   return vector;
 }
 
-// When a batch request fails, the wrapper doesn't throw: it quietly returns an empty
-// vector for every text in that batch. Stop here instead of storing garbage.
-function checkSize(vector: number[]) {
-  if (vector.length !== EMBEDDING_DIMENSIONS) {
+async function embedTexts(texts: string[]): Promise<number[][]> {
+  if (!tokenizer || !model) {
+    throw new Error('Embedding model is not initialized. Call initializeEmbeddings() during startup.');
+  }
+  if (texts.length === 0) return [];
+
+  const inputs = await tokenizer(texts, {
+    padding: true,
+    truncation: true,
+    max_length: MAX_INPUT_TOKENS,
+  });
+  const outputs = await model(inputs);
+  const sentenceEmbedding = (outputs as { sentence_embedding?: { data: ArrayLike<number>; dims: number[] } })
+    .sentence_embedding;
+  if (!sentenceEmbedding) {
+    throw new Error('Embedding model did not return sentence_embedding output.');
+  }
+
+  const [batchSize, dimensions] = sentenceEmbedding.dims;
+  if (batchSize !== texts.length || dimensions !== EMBEDDING_DIMENSIONS) {
     throw new Error(
-      `Got an embedding of ${vector.length} numbers instead of ${EMBEDDING_DIMENSIONS}. ` +
-        `0 means a Gemini batch request failed, most often the free tier's limit of 100 texts ` +
-        `per minute: wait a minute and run again. The wrapper hides the real error; ` +
-        `call embedQuery() on one of the texts to see it.`,
+      `Got embedding shape [${sentenceEmbedding.dims.join(', ')}], expected ` +
+        `[${texts.length}, ${EMBEDDING_DIMENSIONS}].`,
     );
   }
+
+  const values = Array.from(sentenceEmbedding.data, Number);
+  return Array.from({ length: batchSize }, (_, index) =>
+    normalize(values.slice(index * dimensions, (index + 1) * dimensions)),
+  );
+}
+
+function normalize(vector: number[]): number[] {
+  const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
+  if (!Number.isFinite(norm) || norm === 0) throw new Error('Embedding model returned an invalid vector.');
+  return vector.map((value) => value / norm);
 }

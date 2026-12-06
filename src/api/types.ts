@@ -16,12 +16,15 @@ export interface HistoryTurn {
   answer?: string;
 }
 
+import type { ProductDocumentSelector, ProductDocument } from '../retrieval/product-document.ts';
+
 export interface AnswerRequest {
   question: string;
-  planCode: string;
-  jurisdiction: string;
+  planCode?: string;
+  jurisdiction?: string;
   treatmentDate?: string;
   history?: HistoryTurn[];
+  document?: ProductDocumentSelector;
 }
 
 // The policy that actually governs the answer (the graph's selectedPolicy).
@@ -41,6 +44,14 @@ export interface Source {
   section: string;
   content: string;
   score: number;
+  documentType?: string;
+  sourceFilename?: string;
+  page?: number;
+  pageEnd?: number;
+  insurer?: string;
+  product?: string;
+  productVariant?: string;
+  uin?: string;
 }
 
 // The three ways a run can end (see handlers/ask.ts for how each one is recognised):
@@ -64,6 +75,8 @@ export interface AnswerResponse {
   } | null;
   intent: { topic: string; outOfScope: boolean } | null;
   policy: PolicyInfo | null;
+  document?: ProductDocument | null;
+  clarificationError?: string;
   sources: Source[];
   unanswered: string[];
 }

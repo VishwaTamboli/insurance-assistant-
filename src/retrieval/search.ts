@@ -6,6 +6,14 @@ export interface SearchHit {
   section: string; // "3. Treatment abroad > 3.1 Emergency treatment in the territorial area"
   content: string;
   score: number;   // higher = better, but each search uses its own scale (see below)
+  documentType?: string;
+  sourceFilename?: string;
+  page?: number;
+  pageEnd?: number;
+  insurer?: string;
+  product?: string;
+  productVariant?: string;
+  uin?: string;
 }
 
 // How many results each search hands over to the merge (the guide uses 40).
@@ -18,10 +26,13 @@ const RRF_K = 60;
 export async function vectorSearch(documentId: string, query: string, limit = 10): Promise<SearchHit[]> {
   const vector = await embedQuery(query);
   const { rows } = await pool.query<SearchHit>(
-    `SELECT id, metadata->>'section' AS section, content,
+    `SELECT c.id, c.metadata->>'section' AS section, c.content,
+            d.document_type AS "documentType", d.source_filename AS "sourceFilename",
+            (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
+            d.insurer, d.product, d.product_variant AS "productVariant", d.uin,
             1 - (embedding <=> $2::vector) AS score
-     FROM policy_chunks
-     WHERE document_id = $1
+     FROM policy_chunks c JOIN policy_documents d ON d.id = c.document_id
+     WHERE c.document_id = $1
      ORDER BY embedding <=> $2::vector
      LIMIT $3`,
     [documentId, JSON.stringify(vector), limit],
@@ -34,10 +45,14 @@ export async function vectorSearch(documentId: string, query: string, limit = 10
 // more often and closer together.
 export async function keywordSearch(documentId: string, query: string, limit = 10): Promise<SearchHit[]> {
   const { rows } = await pool.query<SearchHit>(
-    `SELECT id, metadata->>'section' AS section, content,
+    `SELECT c.id, c.metadata->>'section' AS section, c.content,
+            d.document_type AS "documentType", d.source_filename AS "sourceFilename",
+            (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
+            d.insurer, d.product, d.product_variant AS "productVariant", d.uin,
             ts_rank_cd(content_tsv, terms) AS score
-     FROM policy_chunks, websearch_to_tsquery('english', $2) AS terms
-     WHERE document_id = $1 AND content_tsv @@ terms
+     FROM policy_chunks c JOIN policy_documents d ON d.id = c.document_id,
+          websearch_to_tsquery('english', $2) AS terms
+     WHERE c.document_id = $1 AND c.content_tsv @@ terms
      ORDER BY score DESC
      LIMIT $3`,
     [documentId, query, limit],
@@ -64,5 +79,24 @@ export async function hybridSearch(documentId: string, query: string, limit = 10
     });
   }
 
+  return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/** Search several approved documents, preserving each hit's document provenance. */
+export async function hybridSearchAcrossDocuments(
+  documentIds: string[],
+  query: string,
+  limit = 10,
+  search: (documentId: string, query: string, limit?: number) => Promise<SearchHit[]> = hybridSearch,
+): Promise<SearchHit[]> {
+  const resultSets = await Promise.all(documentIds.map((id) => search(id, query, CANDIDATES)));
+  const merged = new Map<string, SearchHit>();
+  for (const hits of resultSets) {
+    hits.forEach((hit, index) => {
+      const entry = merged.get(hit.id) ?? { ...hit, score: 0 };
+      entry.score += 1 / (RRF_K + index + 1);
+      merged.set(hit.id, entry);
+    });
+  }
   return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, limit);
 }

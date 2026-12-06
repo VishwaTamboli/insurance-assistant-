@@ -1,5 +1,6 @@
 import { Annotation } from '@langchain/langgraph';
 import type { PolicyDocument } from '../retrieval/policy-in-force.ts';
+import type { ProductDocument, ProductDocumentSelector } from '../retrieval/product-document.ts';
 import type { SearchHit } from '../retrieval/search.ts';
 import type { ConversationTurn, QuestionUnderstanding } from './understanding.ts';
 
@@ -51,6 +52,7 @@ export const State = Annotation.Root({
   question: Annotation<string>,
   planCode: Annotation<string>,      // from the member's account, not from the question
   jurisdiction: Annotation<string>,
+  document: Annotation<ProductDocumentSelector | undefined>,
   // Previous turns of this conversation, when the caller sends them (optional and
   // additive on the wire). Follow-up questions are resolved against the last one.
   history: Annotation<ConversationTurn[]>,
@@ -72,6 +74,8 @@ export const State = Annotation.Root({
     default: () => [],
   }),
   selectedPolicy: Annotation<PolicyDocument | null>,
+  selectedDocument: Annotation<ProductDocument | null>,
+  resolutionError: Annotation<string | null>,
   // A second policy in force, only for comparison questions that name another plan
   // ("GOLD vs PLATINUM"): the same jurisdiction and effective-date rules apply to it.
   comparisonPolicy: Annotation<PolicyDocument | null>,

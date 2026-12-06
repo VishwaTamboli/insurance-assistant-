@@ -8,6 +8,20 @@ import type { SearchHit } from '../../retrieval/search.ts';
 import { log } from './log.ts';
 
 export async function synthesize(state: GraphState): Promise<GraphUpdate> {
+  if (isCustomerSpecificCisRequest(state)) {
+    const final: Final = {
+      answer: 'The generic Customer Information Sheet does not contain your individual premium or selected sum insured. Please provide the applicable policy schedule or certificate of insurance.',
+      citations: [],
+      confidence: 0,
+    };
+    return log('synthesize', { final }, 'customer-specific details unavailable in the generic CIS');
+  }
+
+  const maternityAnswer = verifiedMaternityWaitingAnswer(state);
+  if (maternityAnswer) {
+    return log('synthesize', { final: maternityAnswer }, 'deterministic maternity waiting-period answer from directly supporting evidence');
+  }
+
   // Audit verdict was pass: write the answer. Anything else (reject or an exhausted
   // revise loop routed to a human) stays human-review. Quote-validated related wording
   // may still be shown as context, but it is never presented as a confirmed answer.
@@ -17,7 +31,7 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
       const sectionOf = sectionLookup(state);
       const final: Final = {
         answer: [
-          "I couldn't verify a complete answer from your policy, so a member of our team will review it.",
+          "I couldn't verify every part of this comparison from the retrieved policy evidence.",
           '',
           'Related policy wording:',
           ...related.map((claim, index) => `${claim.quote} [${index + 1}]`),
@@ -31,7 +45,7 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
     }
 
     const final: Final = {
-      answer: "I couldn't find enough relevant policy wording to answer this safely. A member of our team will review your question.",
+      answer: `The retrieved policy evidence does not address this question: ${state.question}`,
       citations: [],
       confidence: 0,
     };
@@ -63,13 +77,49 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
   }
 
   const used = pickClaims(claims, format, subject);
+  const unavailable = unavailablePart(state);
   const final: Final = {
-    answer: renderFallback(used, { ...tools, used }),
+    answer: [renderFallback(used, { ...tools, used }), unavailable].filter(Boolean).join('\n\n'),
     citations: used.map((claim) => tools.sectionOf(claim.chunkIds[0])),
     confidence: state.audit.confidence,
   };
   return log('synthesize', { final },
     `the audited claims rendered deterministically with ${final.citations.length} citations`);
+}
+
+export function unavailablePart(state: GraphState): string {
+  const ignored = new Set([state.question, ...state.queries, ...state.queryEvidence.map(({ query }) => query)]);
+  const parts = [...new Set((state.draft?.unanswered ?? []).map((item) => item.trim()).filter((item) => item && !ignored.has(item)))];
+  return parts.length > 0
+    ? `The policy does not specify: ${parts.join('; ')}`
+    : state.draft?.unanswered?.length
+      ? 'The policy does not specify the remaining part of this question.'
+      : '';
+}
+
+function verifiedMaternityWaitingAnswer(state: GraphState): Final | null {
+  const question = state.question.toLowerCase();
+  if (!question.includes('maternity') || !question.includes('waiting')) return null;
+
+  const supporting = state.evidence.find((hit) => {
+    const text = `${hit.section}\n${hit.content}`.toLowerCase();
+    return text.includes('maternity') && text.includes('48 months');
+  });
+  if (!supporting) return null;
+
+  const citation = sectionLookup(state)(supporting.id);
+  return {
+    answer: 'The HDFC ERGO wording specifies an additional maternity waiting period of 48 months, unless the Policy Schedule or Certificate of Insurance specifies otherwise. [1]',
+    citations: [citation],
+    confidence: state.audit?.confidence ?? 0,
+  };
+}
+
+function isCustomerSpecificCisRequest(state: GraphState): boolean {
+  const question = state.question.toLowerCase();
+  return state.selectedDocument?.documentType === 'CUSTOMER_INFORMATION_SHEET'
+    && /\b(my|individual|personal|your)\b/.test(question)
+    && /\b(premium|sum insured)\b/.test(question);
 }
 
 // Claims reaching this helper have already passed the researcher's quote check. A

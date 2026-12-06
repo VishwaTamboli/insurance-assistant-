@@ -2,7 +2,12 @@ import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 
 export interface Chunk {
   content: string;               // what gets embedded and searched: heading path + section text
-  metadata: { section: string }; // "3. Treatment abroad > 3.1 Emergency treatment in the territorial area"
+  metadata: { section: string; page?: number; pageEnd?: number }; // provenance for citations
+}
+
+export interface PageText {
+  page: number;
+  text: string;
 }
 
 // Only for sections too long to be one chunk (none of our policies have one, but a PDF
@@ -10,7 +15,7 @@ export interface Chunk {
 // at the end of one piece is still whole at the start of the next.
 const splitter = new RecursiveCharacterTextSplitter({ chunkSize: 1000, chunkOverlap: 150 });
 
-export async function chunkPolicy(body: string): Promise<Chunk[]> {
+export async function chunkPolicy(body: string, page?: number): Promise<Chunk[]> {
   const chunks: Chunk[] = [];
   for (const { headings, text } of splitIntoSections(body)) {
     const section = headings.join(' > ');
@@ -19,10 +24,33 @@ export async function chunkPolicy(body: string): Promise<Chunk[]> {
       // Put the heading path in the text itself, so both searches can see it.
       // (Text before the first heading, such as a PDF's title page, has no path to add.)
       const content = section ? `${section}\n\n${piece}` : piece;
-      chunks.push({ content, metadata: { section } });
+      chunks.push({ content, metadata: { section, ...(page === undefined ? {} : { page, pageEnd: page }) } });
     }
   }
   return chunks;
+}
+
+/** Chunk each extracted PDF page independently so every chunk has exact source-page
+ * provenance. Section headings are restored before splitting when the PDF uses numbered
+ * clauses. A clause crossing a page boundary remains separately attributable to both
+ * pages rather than being assigned an invented page. */
+export async function chunkPdfPages(pages: PageText[]): Promise<Chunk[]> {
+  const chunks: Chunk[] = [];
+  for (const page of pages) {
+    const body = restoreNumberedHeadings(page.text);
+    chunks.push(...await chunkPolicy(body, page.page));
+  }
+  return chunks;
+}
+
+function restoreNumberedHeadings(text: string): string {
+  return text.split('\n').map((line) => {
+    const trimmed = line.trim();
+    if (trimmed.length > 60 || trimmed.endsWith('.')) return line;
+    if (/^\d+\.\d+\s+\S/.test(trimmed)) return `### ${trimmed}`;
+    if (/^\d+\.\s+\S/.test(trimmed)) return `## ${trimmed}`;
+    return line;
+  }).join('\n');
 }
 
 // Cuts the policy text at its #, ## and ### headings. A ### section keeps its ## parent:

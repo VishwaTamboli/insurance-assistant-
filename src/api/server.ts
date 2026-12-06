@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { answerQuestion, HttpError, parseAskBody } from './handlers/ask.ts';
 import { handleAskStream } from './handlers/stream.ts';
+import { initializeEmbeddings } from '../llm/embeddings.ts';
 
 // The API server: a small node:http wrapper around the LangGraph app. REST only for now —
 // the SSE endpoint (POST /api/ask/stream) plugs into the same routing in step 2.
@@ -101,7 +102,13 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[api] listening on http://localhost:${PORT}`);
-  console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
-});
+try {
+  await initializeEmbeddings();
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`[api] listening on http://localhost:${PORT}`);
+    console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
+  });
+} catch (error) {
+  console.error('[api] failed to initialize embeddings:', error);
+  process.exitCode = 1;
+}

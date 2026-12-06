@@ -1,6 +1,8 @@
 import { app } from '../../graph/graph.ts';
 import type { GraphState } from '../../graph/state.ts';
 import type { AnswerRequest, AnswerResponse, AnswerStatus, HistoryTurn } from '../types.ts';
+import { APPROVED_PDF_SOURCES, type ProductDocumentSelector, type ProductDocumentType } from '../../retrieval/product-document.ts';
+import { formatRetrievedCitations } from '../../graph/nodes/render.ts';
 
 // The handler for POST /api/ask: run the existing graph and map its final state onto the
 // HTTP contract. This file is the only boundary between the graph and the web — no new
@@ -36,27 +38,56 @@ export function parseAskBody(body: unknown): AnswerRequest {
   if (typeof body !== 'object' || body === null) {
     throw new HttpError(400, 'Request body must be a JSON object.');
   }
-  const { question, planCode, jurisdiction, treatmentDate } = body as Partial<AnswerRequest>;
+  const { question, planCode, jurisdiction, treatmentDate, document } = body as Partial<AnswerRequest>;
 
   if (typeof question !== 'string' || question.trim().length === 0 || question.length > 2000) {
     throw new HttpError(400, 'question must be a non-empty string of at most 2000 characters.');
   }
   const CODE = /^[A-Z]{2,12}$/;
-  if (typeof planCode !== 'string' || !CODE.test(planCode)) {
-    throw new HttpError(400, 'planCode must be uppercase letters, like "GOLD" or "PLATINUM".');
+  if (planCode !== undefined && (typeof planCode !== 'string' || !CODE.test(planCode))) {
+    throw new HttpError(400, 'planCode must be uppercase letters when provided.');
   }
-  if (typeof jurisdiction !== 'string' || !CODE.test(jurisdiction)) {
-    throw new HttpError(400, 'jurisdiction must be uppercase letters, like "FR" or "US".');
+  if (jurisdiction !== undefined && (typeof jurisdiction !== 'string' || !CODE.test(jurisdiction))) {
+    throw new HttpError(400, 'jurisdiction must be uppercase letters when provided.');
   }
+  if ((planCode === undefined) !== (jurisdiction === undefined) && document === undefined) {
+    throw new HttpError(400, 'planCode and jurisdiction must be provided together, or select an approved document.');
+  }
+  const parsedDocument = parseDocumentSelector(document);
   if (treatmentDate !== undefined && (typeof treatmentDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(treatmentDate))) {
     throw new HttpError(400, 'treatmentDate must look like "2026-10-27" when given.');
   }
 
-  const input: AnswerRequest = { question: question.trim(), planCode, jurisdiction };
+  const input: AnswerRequest = { question: question.trim(), planCode, jurisdiction, document: parsedDocument };
   if (treatmentDate !== undefined) input.treatmentDate = treatmentDate;
   const history = parseHistory(body);
   if (history !== undefined) input.history = history;
   return input;
+}
+
+function parseDocumentSelector(value: unknown): ProductDocumentSelector | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new HttpError(400, 'document must be an object.');
+  const candidate = value as Record<string, unknown>;
+  const fields = ['sourceFilename', 'insurer', 'product', 'uin', 'productVariant'];
+  for (const field of fields) {
+    const nullable = field === 'productVariant';
+    if (candidate[field] !== undefined && (candidate[field] === null ? !nullable : typeof candidate[field] !== 'string')) {
+      throw new HttpError(400, `document.${field} must be a string when provided.`);
+    }
+  }
+  const allowed = ['POLICY_WORDING', 'CUSTOMER_INFORMATION_SHEET', 'POLICY_SCHEDULE'];
+  if (candidate.documentType !== undefined && (typeof candidate.documentType !== 'string' || !allowed.includes(candidate.documentType))) {
+    throw new HttpError(400, 'document.documentType is not supported.');
+  }
+  if (candidate.sourceFilename !== undefined && !APPROVED_PDF_SOURCES.includes(candidate.sourceFilename as typeof APPROVED_PDF_SOURCES[number])) {
+    throw new HttpError(400, 'document.sourceFilename must name one of the seven approved PDFs.');
+  }
+  const selector: ProductDocumentSelector = {};
+  for (const field of fields) if (candidate[field] !== undefined) selector[field as keyof ProductDocumentSelector] = candidate[field] as never;
+  if (candidate.documentType !== undefined) selector.documentType = candidate.documentType as ProductDocumentType;
+  if (Object.keys(selector).length === 0) throw new HttpError(400, 'document needs at least one selection field.');
+  return selector;
 }
 
 // Optional conversational history: an ordered list of previous turns, most recent last.
@@ -97,8 +128,9 @@ export class HttpError extends Error {
 export function graphInputOf(input: AnswerRequest) {
   const base = {
     question: input.question,
-    planCode: input.planCode,
-    jurisdiction: input.jurisdiction,
+    planCode: input.planCode ?? '',
+    jurisdiction: input.jurisdiction ?? '',
+    document: input.document,
   };
   const withDate = input.treatmentDate
     ? { ...base, treatmentDate: input.treatmentDate }
@@ -120,12 +152,12 @@ export async function answerQuestion(input: AnswerRequest): Promise<AnswerRespon
 // Graph final state → AnswerResponse. Every field in the contract comes from the graph —
 // the mapper never chooses coverage information, only presentation.
 export function mapStateToResponse(state: GraphState): AnswerResponse {
-  const { final, intent, audit, selectedPolicy, evidence, revisions, draft } = state;
+  const { final, intent, audit, selectedPolicy, selectedDocument, resolutionError, evidence, revisions, draft } = state;
 
   return {
     status: statusOf(state),
     answer: final?.answer ?? REFUSALS[intent?.topic ?? ''] ?? defaultRefusal(intent?.topic),
-    citations: final?.citations ?? [],
+    citations: formatRetrievedCitations(state),
     confidence: final?.confidence ?? 0,
     revisions,
     audit: audit ? { verdict: audit.verdict, issues: audit.issues, confidence: audit.confidence } : null,
@@ -141,7 +173,14 @@ export function mapStateToResponse(state: GraphState): AnswerResponse {
           effectiveTo: selectedPolicy.effectiveTo,
         }
       : null,
-    sources: evidence.map((hit) => ({ id: hit.id, section: hit.section, content: hit.content, score: hit.score })),
+    document: selectedDocument,
+    clarificationError: resolutionError ?? undefined,
+    sources: evidence.map((hit) => ({
+      id: hit.id, section: hit.section, content: hit.content, score: hit.score,
+      documentType: hit.documentType, sourceFilename: hit.sourceFilename,
+      page: hit.page, pageEnd: hit.pageEnd, insurer: hit.insurer,
+      product: hit.product, productVariant: hit.productVariant, uin: hit.uin,
+    })),
     unanswered: draft?.unanswered ?? [],
   };
 }

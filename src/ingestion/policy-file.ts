@@ -6,6 +6,55 @@ import { fileURLToPath } from 'node:url';
 // The policies/ folder at the project root.
 export const policiesDir = fileURLToPath(new URL('../../policies/', import.meta.url));
 
+export type DocumentType = 'POLICY_WORDING' | 'CUSTOMER_INFORMATION_SHEET' | 'POLICY_SCHEDULE';
+
+export interface SourceDocument {
+  path: string;
+  documentType: DocumentType;
+  sourceFilename: string;
+  contentHash: string;
+  insurer: string | null;
+  product: string | null;
+  variant: string | null;
+  uin: string | null;
+  relationshipVerified: boolean;
+  relatedWordingFilename: string | null;
+}
+
+const RETIRED_FICTIONAL = new Set([
+  'gold-fr-2026.md', 'gold-fr-2025.md', 'silver-fr-2026.md',
+  'essential-fr-2026.md', 'platinum-fr-2026.md', 'gold-us-2026.md',
+]);
+
+const PDF_METADATA: Record<string, Omit<SourceDocument, 'path' | 'sourceFilename' | 'contentHash'>> = {
+  'Aditya Birla.pdf': { documentType: 'POLICY_WORDING', insurer: 'Aditya Birla Health Insurance Co. Limited', product: 'Activ One', variant: null, uin: 'ADIHLIP27048V022627', relationshipVerified: false, relatedWordingFilename: null },
+  // The CIS identifies VYTL, while the wording does not independently identify that variant.
+  'Adityabirla CIS.pdf': { documentType: 'CUSTOMER_INFORMATION_SHEET', insurer: 'Aditya Birla Health Insurance Co. Limited', product: 'Activ One', variant: 'VYTL', uin: 'ADIHLIP27048V022627', relationshipVerified: false, relatedWordingFilename: null },
+  'HDFC.pdf': { documentType: 'POLICY_WORDING', insurer: 'HDFC ERGO General Insurance Company Limited', product: 'HDFC ERGO Group Health Insurance', variant: null, uin: 'HDFHLGP24095V032425', relationshipVerified: false, relatedWordingFilename: null },
+  'hdfc CIS.pdf': { documentType: 'CUSTOMER_INFORMATION_SHEET', insurer: 'HDFC ERGO General Insurance Company Limited', product: 'HDFC ERGO Group Health Insurance', variant: null, uin: 'HDFHLGP24095V032425', relationshipVerified: true, relatedWordingFilename: 'HDFC.pdf' },
+  'ICICI.pdf': { documentType: 'POLICY_WORDING', insurer: 'ICICI Lombard General Insurance Company Limited', product: 'Complete Health Insurance', variant: null, uin: 'ICIHLIP25035V082425', relationshipVerified: false, relatedWordingFilename: null },
+  'SBI.pdf': { documentType: 'POLICY_WORDING', insurer: 'SBI General Insurance Company Limited', product: 'SBI General Health Alpha', variant: null, uin: 'SBIHLIP26038V012526', relationshipVerified: false, relatedWordingFilename: null },
+  'SBI CIS.pdf': { documentType: 'CUSTOMER_INFORMATION_SHEET', insurer: 'SBI General Insurance Company Limited', product: 'SBI General Health Alpha', variant: null, uin: 'SBIHLIP26038V012526', relationshipVerified: true, relatedWordingFilename: 'SBI.pdf' },
+};
+
+export function isRetiredFictionalSource(path: string): boolean {
+  return RETIRED_FICTIONAL.has(path.split('/').pop() ?? '');
+}
+
+export async function listSourceDocuments(): Promise<SourceDocument[]> {
+  const names = (await readdir(policiesDir)).filter((name) => name.endsWith('.pdf') && PDF_METADATA[name]).sort();
+  return Promise.all(names.map(async (sourceFilename) => {
+    const bytes = await readFile(join(policiesDir, sourceFilename));
+    return { path: join(policiesDir, sourceFilename), sourceFilename, contentHash: createHash('sha256').update(bytes).digest('hex'), ...PDF_METADATA[sourceFilename] };
+  }));
+}
+
+/** Active product-document discovery. Historical Markdown fixtures are intentionally
+ * not part of this API. */
+export async function listActiveDocuments(): Promise<SourceDocument[]> {
+  return listSourceDocuments();
+}
+
 // The header at the top of each policy file, between the two `---` lines.
 // One field per column of policy_documents.
 export interface PolicyHeader {
@@ -24,9 +73,9 @@ export interface PolicyFile {
   contentHash: string; // SHA-256 of the whole file: 64 hex characters
 }
 
+/** @deprecated Markdown lesson fixtures are not active sources. */
 export async function listPolicyFiles(): Promise<string[]> {
-  const names = (await readdir(policiesDir)).filter((name) => name.endsWith('.md')).sort();
-  return names.map((name) => join(policiesDir, name));
+  return [];
 }
 
 export async function readPolicyFile(path: string): Promise<PolicyFile> {

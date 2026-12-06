@@ -3,10 +3,13 @@ import { extractText, getDocumentProxy } from 'unpdf';
 
 // The text of a PDF, all pages joined. What comes out is plain lines: no "##" headings,
 // no bold, no blank lines between paragraphs, and lines broken where the page wrapped them.
-export async function extractPdfText(path: string): Promise<{ pages: number; text: string }> {
+export interface PdfPage { page: number; text: string }
+
+export async function extractPdfText(path: string): Promise<{ pages: number; text: string; pageTexts: PdfPage[] }> {
   const pdf = await getDocumentProxy(new Uint8Array(await readFile(path)));
-  const { totalPages, text } = await extractText(pdf, { mergePages: true });
-  return { pages: totalPages, text };
+  const { totalPages, text } = await extractText(pdf, { mergePages: false });
+  const pageTexts = (Array.isArray(text) ? text : [text]).map((value, index) => ({ page: index + 1, text: String(value) }));
+  return { pages: totalPages, text: pageTexts.map((page) => page.text).join('\n'), pageTexts };
 }
 
 // Turns numbered section lines back into Markdown headings, so chunkPolicy can cut by

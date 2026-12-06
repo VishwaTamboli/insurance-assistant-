@@ -59,7 +59,7 @@ const OUT_OF_SCOPE: Array<{ pattern: RegExp; topic: string }> = [
 // not define "the waiting period"; "What is not mentioned?" is a missing-info request.
 const ASPECT_RULES: Array<{ aspect: Aspect; pattern: RegExp }> = [
   { aspect: 'missing-information', pattern: /\b(not mentioned|not say|does(?:n't| not) mention|nothing about|anything about|never mentioned)\b/i },
-  { aspect: 'comparison', pattern: /\b(compar(?:e|ison|ing|ed)|versus|vs\b|difference between|which (?:policy|plan)|available policies|highest coverage|best coverage|most coverage|lowest cost|least expensive)\b/i },
+  { aspect: 'comparison', pattern: /\b(compar(?:e|ison|ing|ed)|versus|vs\b|difference between|which (?:polic(?:y|ies)|plans?)|which plans? should i consider|recommend(?:ed|ation)?|available policies|highest coverage|best coverage|most coverage|lowest cost|least expensive)\b/i },
   { aspect: 'summary-request', pattern: /\b(summar(?:y|ise|ize)|key points|highlights|in brief|nutshell)\b/i },
   { aspect: 'exclusion', pattern: /\b(exclusions?|excluded|not covered|not paid for|won'?t pay|do(?:es)? ?not pay for|not include[ds]?)\b/i },
   { aspect: 'waiting-period', pattern: /\bwaiting period|have to wait|how long (?:until|before) \w+(?:s)? wait/i },
