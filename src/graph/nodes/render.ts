@@ -30,13 +30,13 @@ const ANSWERS: Record<FormatKind, (used: Claim[], tools: Tools) => string> = {
 
   bullets: (used) => used.map((claim, index) => `- ${claim.text} [${index + 1}]`).join('\n'),
 
-  numbered: (used) => used.map((claim, index) => `${index + 1}. ${claim.text}`).join('\n'),
+  numbered: (used) => used.map((claim, index) => `${index + 1}. ${claim.text} [${index + 1}]`).join('\n'),
 
   summary: (used, { format }) =>
-    `${format.strict ? '' : 'Key points:\n'}${used.map((claim, index) => `${index + 1}. ${claim.text}`).join('\n')}`,
+    `${format.strict ? '' : 'Key points:\n'}${used.map((claim, index) => `${index + 1}. ${claim.text} [${index + 1}]`).join('\n')}`,
 
   steps: (used) =>
-    used.map((claim, index) => `Step ${index + 1}: ${claim.text}`).join('\n'),
+    used.map((claim, index) => `Step ${index + 1}: ${claim.text} [${index + 1}]`).join('\n'),
 
   detailed: (used, { sectionOf, used: claims }) =>
     claims.map((claim, index) => {

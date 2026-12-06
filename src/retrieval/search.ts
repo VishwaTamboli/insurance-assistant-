@@ -6,6 +6,7 @@ export interface SearchHit {
   section: string; // "3. Treatment abroad > 3.1 Emergency treatment in the territorial area"
   content: string;
   score: number;   // higher = better, but each search uses its own scale (see below)
+  chunkIndex?: number;
   documentType?: string;
   sourceFilename?: string;
   page?: number;
@@ -30,6 +31,7 @@ export async function vectorSearch(documentId: string, query: string, limit = 10
             d.document_type AS "documentType", d.source_filename AS "sourceFilename",
             (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
             d.insurer, d.product, d.product_variant AS "productVariant", d.uin,
+            c.chunk_index AS "chunkIndex",
             1 - (embedding <=> $2::vector) AS score
      FROM policy_chunks c JOIN policy_documents d ON d.id = c.document_id
      WHERE c.document_id = $1
@@ -49,6 +51,7 @@ export async function keywordSearch(documentId: string, query: string, limit = 1
             d.document_type AS "documentType", d.source_filename AS "sourceFilename",
             (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
             d.insurer, d.product, d.product_variant AS "productVariant", d.uin,
+            c.chunk_index AS "chunkIndex",
             ts_rank_cd(content_tsv, terms) AS score
      FROM policy_chunks c JOIN policy_documents d ON d.id = c.document_id,
           websearch_to_tsquery('english', $2) AS terms
@@ -80,6 +83,38 @@ export async function hybridSearch(documentId: string, query: string, limit = 10
   }
 
   return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/** Add bounded same-document context around selected chunks. The original hits remain
+ * ranked evidence; neighboring chunks supply continuations, exceptions, definitions,
+ * and table context that often cannot be answered from one isolated page chunk. */
+export async function expandSearchContext(
+  documentId: string,
+  hits: SearchHit[],
+  radius = 1,
+  query = pool.query.bind(pool),
+): Promise<SearchHit[]> {
+  const indexes = [...new Set(hits.map((hit) => hit.chunkIndex).filter((index): index is number => index !== undefined))];
+  if (indexes.length === 0) return hits;
+  const min = Math.min(...indexes) - radius;
+  const max = Math.max(...indexes) + radius;
+  const result = await query<SearchHit>(
+    `SELECT c.id, c.metadata->>'section' AS section, c.content,
+            d.document_type AS "documentType", d.source_filename AS "sourceFilename",
+            (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
+            d.insurer, d.product, d.product_variant AS "productVariant", d.uin,
+            c.chunk_index AS "chunkIndex", 0::float8 AS score
+       FROM policy_chunks c JOIN policy_documents d ON d.id = c.document_id
+      WHERE c.document_id = $1 AND c.chunk_index BETWEEN $2 AND $3
+      ORDER BY c.chunk_index`,
+    [documentId, min, max],
+  );
+  const byId = new Map(hits.map((hit) => [hit.id, hit]));
+  for (const hit of result.rows) {
+    const original = byId.get(hit.id);
+    byId.set(hit.id, original && original.score > hit.score ? original : hit);
+  }
+  return [...byId.values()];
 }
 
 /** Search several approved documents, preserving each hit's document provenance. */

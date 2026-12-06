@@ -99,13 +99,19 @@ export type GraphUpdate = typeof State.Update; // the part of it a node returns
 
 // Keeps the first copy of each chunk. Different queries often find the same chunk.
 export function mergeEvidence(current: SearchHit[], update: SearchHit[]): SearchHit[] {
-  return dedupeById([...current, ...update]);
+  const byId = new Map(current.map((hit) => [hit.id, hit]));
+  for (const hit of update) {
+    const existing = byId.get(hit.id);
+    // Keep the strongest occurrence when the same chunk is returned by several
+    // expanded queries, while retaining any provenance fields present on either copy.
+    byId.set(hit.id, existing && existing.score > hit.score
+      ? { ...hit, ...existing }
+      : { ...existing, ...hit });
+  }
+  return [...byId.values()];
 }
 
 export function addRevisions(current: number, update: number): number {
   return current + update;
 }
 
-function dedupeById(chunks: SearchHit[]): SearchHit[] {
-  return chunks.filter((chunk, index) => chunks.findIndex((other) => other.id === chunk.id) === index);
-}

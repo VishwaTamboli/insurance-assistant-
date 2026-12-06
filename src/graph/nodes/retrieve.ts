@@ -1,6 +1,6 @@
 import { findPoliciesInForce, findPolicyInForce } from '../../retrieval/policy-in-force.ts';
 import { listApprovedProductDocuments, resolveProductDocument, type ProductDocument } from '../../retrieval/product-document.ts';
-import { hybridSearch, hybridSearchAcrossDocuments, type SearchHit } from '../../retrieval/search.ts';
+import { expandSearchContext, hybridSearch, hybridSearchAcrossDocuments, type SearchHit } from '../../retrieval/search.ts';
 import type { GraphState, GraphUpdate } from '../state.ts';
 import { heading } from './log.ts';
 
@@ -107,7 +107,8 @@ async function retrieveAcrossApprovedDocuments(documents: ProductDocument[], que
   const ids = documents.map((document) => document.id);
   const resultSets = await Promise.all(queries.map(async (query) => ({
     query,
-    hits: await hybridSearchAcrossDocuments(ids, query),
+    hits: await hybridSearchAcrossDocuments(ids, query, 10, async (documentId, text, limit) =>
+      expandSearchContext(documentId, await hybridSearch(documentId, text, limit))),
   })));
   return resultSets.map(({ query, hits }) => ({
     query,
@@ -131,12 +132,12 @@ export async function retrieveQueries(
   const settled = await Promise.allSettled(
     queries.map((query) => search(document.id, query, HITS_PER_QUERY)),
   );
-  return settled.map((result, index) => result.status === 'fulfilled'
-    ? { query: queries[index], hits: result.value, documentTitle: document.title }
+  return Promise.all(settled.map(async (result, index) => result.status === 'fulfilled'
+    ? { query: queries[index], hits: await expandSearchContext(document.id, result.value), documentTitle: document.title }
     : {
         query: queries[index],
         hits: [],
         error: result.reason instanceof Error ? result.reason.message : String(result.reason),
         documentTitle: document.title,
-      });
+      }));
 }
