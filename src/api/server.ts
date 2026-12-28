@@ -2,7 +2,12 @@ import http from 'node:http';
 import { answerQuestion, HttpError, parseAskBody } from './handlers/ask.ts';
 import { handleAskStream } from './handlers/stream.ts';
 import { pool } from '../db/pool.ts';
-import { getEmbeddingsError, initializeEmbeddings, isEmbeddingsReady } from '../llm/embeddings.ts';
+import {
+  getEmbeddingsError,
+  initializeEmbeddings,
+  isEmbeddingsReady,
+  shouldUseLocalEmbeddings,
+} from '../llm/embeddings.ts';
 
 // The API server: a small node:http wrapper around the LangGraph app. REST only for now —
 // the SSE endpoint (POST /api/ask/stream) plugs into the same routing in step 2.
@@ -43,8 +48,14 @@ function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Accept',
+};
+
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS });
   res.end(JSON.stringify(body));
 }
 
@@ -66,6 +77,12 @@ async function route(
   res: http.ServerResponse,
   pathname: string,
 ): Promise<void> {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS_HEADERS);
+    res.end();
+    return;
+  }
+
   if (pathname === '/api/health') {
     if (req.method !== 'GET') {
       sendJson(res, 405, { error: 'Use GET for /api/health.' });
@@ -83,12 +100,14 @@ async function route(
     } catch (error) {
       dbError = sanitizeDbError(error);
     }
+    const useLocal = shouldUseLocalEmbeddings();
     const embeddingsError = getEmbeddingsError();
     sendJson(res, 200, {
       status: 'ok',
       dbReady,
       ...(documentCount !== undefined ? { documentCount } : {}),
       ...(dbError ? { dbError } : {}),
+      searchMode: useLocal ? 'hybrid' : 'keyword',
       embeddingsReady: isEmbeddingsReady(),
       ...(embeddingsError ? { embeddingsError } : {}),
     });
@@ -139,8 +158,8 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[api] listening on http://localhost:${PORT}`);
   console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
-  if (process.env.RENDER === 'true' && process.env.DISABLE_STARTUP_EMBEDDINGS === 'true') {
-    console.log('[api] startup embedding preload disabled (DISABLE_STARTUP_EMBEDDINGS=true)');
+  if (!shouldUseLocalEmbeddings()) {
+    console.log('[api] running in low-memory keyword search mode (set ENABLE_LOCAL_EMBEDDINGS=true on instances with >=2GB RAM)');
     return;
   }
   void initializeEmbeddings().catch((error) => {

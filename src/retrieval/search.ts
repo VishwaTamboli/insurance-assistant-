@@ -1,5 +1,5 @@
 import { pool } from '../db/pool.ts';
-import { embedQuery } from '../llm/embeddings.ts';
+import { embedQuery, shouldUseLocalEmbeddings } from '../llm/embeddings.ts';
 
 export interface SearchHit {
   id: string;
@@ -42,11 +42,11 @@ export async function vectorSearch(documentId: string, query: string, limit = 10
   return rows;
 }
 
-// Search by words, after both sides are cut to their stems. A chunk matches only if it
-// contains EVERY word of the query. score = ts_rank_cd: higher when the words appear
-// more often and closer together.
+// Search by words, after both sides are cut to their stems. Strict websearch matching
+// runs first; if it returns fewer than `limit` hits, a relaxed OR-ranked full-text query
+// fills the remainder so natural-language queries still surface the best clauses.
 export async function keywordSearch(documentId: string, query: string, limit = 10): Promise<SearchHit[]> {
-  const { rows } = await pool.query<SearchHit>(
+  const { rows: strictRows } = await pool.query<SearchHit>(
     `SELECT c.id, c.metadata->>'section' AS section, c.content,
             d.document_type AS "documentType", d.source_filename AS "sourceFilename",
             (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
@@ -60,13 +60,57 @@ export async function keywordSearch(documentId: string, query: string, limit = 1
      LIMIT $3`,
     [documentId, query, limit],
   );
-  return rows;
+  if (strictRows.length >= limit) return strictRows;
+
+  const words = [...new Set(
+    query.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((word) => word.length >= 2),
+  )];
+  if (words.length === 0) return strictRows;
+
+  const { rows: relaxedRows } = await pool.query<SearchHit>(
+    `WITH relaxed AS (
+       SELECT string_agg(t::text, ' | ')::tsquery AS terms
+         FROM unnest($2::text[]) AS w,
+              plainto_tsquery('english', w) AS t
+        WHERE numnode(t) > 0
+     )
+     SELECT c.id, c.metadata->>'section' AS section, c.content,
+            d.document_type AS "documentType", d.source_filename AS "sourceFilename",
+            (c.metadata->>'page')::int AS page, (c.metadata->>'pageEnd')::int AS "pageEnd",
+            d.insurer, d.product, d.product_variant AS "productVariant", d.uin,
+            c.chunk_index AS "chunkIndex",
+            ts_rank_cd(content_tsv, relaxed.terms) AS score
+     FROM policy_chunks c
+     JOIN policy_documents d ON d.id = c.document_id,
+          relaxed
+     WHERE c.document_id = $1
+       AND relaxed.terms IS NOT NULL
+       AND c.content_tsv @@ relaxed.terms
+     ORDER BY score DESC
+     LIMIT $3`,
+    [documentId, words, limit],
+  );
+
+  const seen = new Set(strictRows.map((hit) => hit.id));
+  const combined = [...strictRows];
+  for (const hit of relaxedRows) {
+    if (seen.has(hit.id)) continue;
+    seen.add(hit.id);
+    combined.push(hit);
+    if (combined.length >= limit) break;
+  }
+  return combined;
 }
 
 // Both searches, merged with Reciprocal Rank Fusion (RRF): in each list, a chunk earns
 // 1 / (60 + its rank), and a chunk found by both searches adds the two together.
 // score = that sum. It uses ranks, not scores, because the two scales can't be compared.
+// In low-memory deployments (e.g., Render Free Tier), falls back directly to keyword search.
 export async function hybridSearch(documentId: string, query: string, limit = 10): Promise<SearchHit[]> {
+  if (!shouldUseLocalEmbeddings()) {
+    return keywordSearch(documentId, query, limit);
+  }
+
   const [vectorHits, keywordHits] = await Promise.all([
     vectorSearch(documentId, query, CANDIDATES).catch((error: unknown) => {
       console.warn(

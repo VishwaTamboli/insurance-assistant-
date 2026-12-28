@@ -1,12 +1,6 @@
 import { appendFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import {
-  AutoModel,
-  AutoTokenizer,
-  env,
-  type PreTrainedModel,
-  type PreTrainedTokenizer,
-} from '@huggingface/transformers';
+import type { PreTrainedModel, PreTrainedTokenizer } from '@huggingface/transformers';
 
 // EmbeddingGemma's query and document prompts are part of the model's retrieval
 // contract. Changing either prompt requires rebuilding every stored document vector.
@@ -17,14 +11,21 @@ const QUERY_PREFIX = 'task: search result | query: ';
 const DOCUMENT_PREFIX = 'title: none | text: ';
 const QUERY_EMBEDDINGS_LOG = resolve('search-query-embeddings.txt');
 
-// Keep model files outside node_modules and reuse them across process restarts.
-env.cacheDir = resolve(process.env.EMBEDDING_CACHE_DIR ?? '.cache/transformers');
-env.logLevel = 40; // errors only; application startup logs the important milestones.
-
 let tokenizer: PreTrainedTokenizer | null = null;
 let model: PreTrainedModel | null = null;
 let initialization: Promise<void> | null = null;
 let lastInitError: string | null = null;
+
+/**
+ * Local ONNX embeddings (~1.1 GB fp32 or >512 MB runtime with q4) exceed Render Free Tier RAM.
+ * Enabled by default locally; on Render only enabled when ENABLE_LOCAL_EMBEDDINGS=true.
+ */
+export function shouldUseLocalEmbeddings(): boolean {
+  if (process.env.RENDER === 'true') {
+    return process.env.ENABLE_LOCAL_EMBEDDINGS === 'true';
+  }
+  return true;
+}
 
 export function isEmbeddingsReady(): boolean {
   return Boolean(tokenizer && model);
@@ -40,17 +41,21 @@ type ModelDtype = 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4' | 'bnb4' | 'q
 function resolveDtype(): ModelDtype {
   const configured = process.env.EMBEDDING_DTYPE?.trim();
   if (configured && VALID_DTYPES.has(configured)) return configured as ModelDtype;
-  // Render free-tier containers have 512 MB RAM; fp32 (1.1 GB) OOM-crashes them.
   return process.env.RENDER === 'true' ? 'q4' : 'fp32';
 }
 
-/** Load the tokenizer and ONNX session exactly once before serving requests. */
+/** Load the tokenizer and ONNX session lazily so onnxruntime-node stays unloaded in low-RAM mode. */
 export function initializeEmbeddings(): Promise<void> {
   if (initialization) return initialization;
 
   lastInitError = null;
   initialization = (async () => {
     const started = performance.now();
+    const { AutoModel, AutoTokenizer, env } = await import('@huggingface/transformers');
+    // Keep model files outside node_modules and reuse them across process restarts.
+    env.cacheDir = resolve(process.env.EMBEDDING_CACHE_DIR ?? '.cache/transformers');
+    env.logLevel = 40; // errors only; application startup logs the important milestones.
+
     const dtype = resolveDtype();
     console.log(`[embeddings] loading ${EMBEDDING_MODEL} (dtype=${dtype})...`);
     const [loadedTokenizer, loadedModel] = await Promise.all([

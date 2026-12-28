@@ -16,6 +16,7 @@ const STREAM_HEADERS = {
   'Cache-Control': 'no-cache, no-transform',
   Connection: 'keep-alive',
   'X-Accel-Buffering': 'no', // don't buffer in reverse proxies, so events arrive as written
+  'Access-Control-Allow-Origin': '*',
 };
 
 type SseEvent = { event: string; data: unknown };
