@@ -89,6 +89,11 @@ export function App() {
   const [expandSources, setExpandSources] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
+  // Warm up the hosted backend on initial page load so cold starts begin early.
+  useEffect(() => {
+    void fetch('/api/health').catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (activeView === 'chat' && turns.length > 0) {
       endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });

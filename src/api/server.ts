@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { answerQuestion, HttpError, parseAskBody } from './handlers/ask.ts';
 import { handleAskStream } from './handlers/stream.ts';
-import { initializeEmbeddings } from '../llm/embeddings.ts';
+import { initializeEmbeddings, isEmbeddingsReady } from '../llm/embeddings.ts';
 
 // The API server: a small node:http wrapper around the LangGraph app. REST only for now —
 // the SSE endpoint (POST /api/ask/stream) plugs into the same routing in step 2.
@@ -57,7 +57,7 @@ async function route(
       sendJson(res, 405, { error: 'Use GET for /api/health.' });
       return;
     }
-    sendJson(res, 200, { status: 'ok' });
+    sendJson(res, 200, { status: 'ok', embeddingsReady: isEmbeddingsReady() });
     return;
   }
 
@@ -102,13 +102,10 @@ const server = http.createServer((req, res) => {
   });
 });
 
-try {
-  await initializeEmbeddings();
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[api] listening on http://localhost:${PORT}`);
-    console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[api] listening on http://localhost:${PORT}`);
+  console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
+  void initializeEmbeddings().catch((error) => {
+    console.error('[api] background embeddings init failed:', error);
   });
-} catch (error) {
-  console.error('[api] failed to initialize embeddings:', error);
-  process.exitCode = 1;
-}
+});

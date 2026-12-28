@@ -38,6 +38,20 @@ export async function handleAskStream(
   res.on('error', onDisconnect);
 
   res.writeHead(200, STREAM_HEADERS);
+  // Flush headers immediately so Render/Vercel reverse proxies start streaming without
+  // buffering until the first graph node completes, and keep the socket alive while
+  // waiting on cold starts or LLM calls.
+  if (!writeComment(res, 'connected')) closed = true;
+  const keepalive = setInterval(() => {
+    if (closed || res.writableEnded) {
+      clearInterval(keepalive);
+      return;
+    }
+    if (!writeComment(res, 'keepalive')) {
+      closed = true;
+      clearInterval(keepalive);
+    }
+  }, 12_000);
 
   // The state accumulated so far. Applying the graph's own reducers to each update keeps
   // it identical to the final state app.invoke would return, so the last event can use
@@ -71,6 +85,7 @@ export async function handleAskStream(
     failed = true;
     if (!closed) writeEvent(res, 'error', { error: 'Something went wrong. Please try again.' });
   } finally {
+    clearInterval(keepalive);
     // One final event no matter how the run concluded (including a refusal, which never
     // reaches synthesize), so the stream ends with the same contract as POST /api/ask —
     // unless an error was already reported, when the partial state means nothing.
@@ -123,6 +138,17 @@ function nodeEvents(node: string, update: GraphUpdate): SseEvent[] {
     default:
       // expand, research, synthesize: the plain step name is enough.
       return [{ event: 'stage', data: { stage: node } }];
+  }
+}
+
+// Write an SSE comment line (ignored by clients, flushes headers / keeps proxies open).
+function writeComment(res: ServerResponse, comment: string): boolean {
+  if (res.writableEnded) return false;
+  try {
+    res.write(`: ${comment}\n\n`);
+    return true;
+  } catch {
+    return false;
   }
 }
 

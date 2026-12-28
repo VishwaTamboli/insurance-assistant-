@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { StageProgress } from '../hooks/useChat';
 import type { DocumentInfo, PolicyInfo } from '../api/types';
 import type { StageName } from '../api/stream';
@@ -25,6 +26,17 @@ export function StageTrail({
   policy: PolicyInfo | null;
   document: DocumentInfo | null;
 }) {
+  const [slowConnect, setSlowConnect] = useState(false);
+
+  useEffect(() => {
+    if (progress.length > 0) {
+      setSlowConnect(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowConnect(true), 5_000);
+    return () => clearTimeout(timer);
+  }, [progress.length]);
+
   return (
     <div className="stage-trail">
       <div className="stage-heading">
@@ -36,7 +48,11 @@ export function StageTrail({
         {progress.length === 0 ? (
           <div className="stage-row active">
             <span aria-hidden className="stage-spinner" />
-            <span className="stage-label">Connecting to PolicyBridge…</span>
+            <span className="stage-label">
+              {slowConnect
+                ? 'Waking up the PolicyBridge server (first request after idle can take ~30–60s)…'
+                : 'Connecting to PolicyBridge…'}
+            </span>
           </div>
         ) : (
           progress.map(({ stage, audit }, index) => (

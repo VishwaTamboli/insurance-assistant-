@@ -25,16 +25,30 @@ let tokenizer: PreTrainedTokenizer | null = null;
 let model: PreTrainedModel | null = null;
 let initialization: Promise<void> | null = null;
 
+export function isEmbeddingsReady(): boolean {
+  return Boolean(tokenizer && model);
+}
+
+const VALID_DTYPES = new Set(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4', 'bnb4', 'q4f16']);
+type ModelDtype = 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4' | 'bnb4' | 'q4f16';
+
+function resolveDtype(): ModelDtype {
+  const configured = process.env.EMBEDDING_DTYPE?.trim();
+  if (configured && VALID_DTYPES.has(configured)) return configured as ModelDtype;
+  return 'fp32';
+}
+
 /** Load the tokenizer and ONNX session exactly once before serving requests. */
 export function initializeEmbeddings(): Promise<void> {
   if (initialization) return initialization;
 
   initialization = (async () => {
     const started = performance.now();
-    console.log(`[embeddings] loading ${EMBEDDING_MODEL}...`);
+    const dtype = resolveDtype();
+    console.log(`[embeddings] loading ${EMBEDDING_MODEL} (dtype=${dtype})...`);
     const [loadedTokenizer, loadedModel] = await Promise.all([
       AutoTokenizer.from_pretrained(EMBEDDING_MODEL),
-      AutoModel.from_pretrained(EMBEDDING_MODEL, { dtype: 'fp32' }),
+      AutoModel.from_pretrained(EMBEDDING_MODEL, { dtype }),
     ]);
     tokenizer = loadedTokenizer;
     model = loadedModel;
@@ -65,7 +79,10 @@ export async function embedQuery(text: string): Promise<number[]> {
 
 async function embedTexts(texts: string[]): Promise<number[][]> {
   if (!tokenizer || !model) {
-    throw new Error('Embedding model is not initialized. Call initializeEmbeddings() during startup.');
+    await initializeEmbeddings();
+  }
+  if (!tokenizer || !model) {
+    throw new Error('Embedding model failed to initialize.');
   }
   if (texts.length === 0) return [];
 
