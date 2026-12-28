@@ -8,27 +8,27 @@ import { StageTrail } from './StageTrail';
 interface Props {
   turn: ChatTurn;
   onCancel: () => void;
+  expandSourcesByDefault?: boolean;
 }
 
-export function TurnView({ turn, onCancel }: Props) {
+export function TurnView({ turn, onCancel, expandSourcesByDefault = false }: Props) {
   return (
     <div className="turn">
       <div className="user-message-wrap">
-        <p className="user-message">
-          {turn.question}
-        </p>
+        <div className="user-message-stack">
+          {turn.selectedDocumentFilename && (
+            <span className="turn-scope-pill">{turn.selectedDocumentFilename}</span>
+          )}
+          <p className="user-message">{turn.question}</p>
+        </div>
       </div>
       <div className="assistant-column">
         {turn.pending && (
           <div className="pending-row">
             <div className="pending-trail">
-              <StageTrail progress={turn.progress} policy={turn.policy} />
+              <StageTrail progress={turn.progress} policy={turn.policy} document={turn.document} />
             </div>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="stop-button"
-            >
+            <button type="button" onClick={onCancel} className="stop-button">
               Stop
             </button>
           </div>
@@ -38,12 +38,10 @@ export function TurnView({ turn, onCancel }: Props) {
             You stopped waiting for this answer. The assistant's work was cancelled.
           </div>
         )}
-        {turn.error && (
-          <div className="error-note">
-            {turn.error}
-          </div>
+        {turn.error && <div className="error-note">{turn.error}</div>}
+        {turn.response && (
+          <AnswerCard response={turn.response} expandSourcesByDefault={expandSourcesByDefault} />
         )}
-        {turn.response && <AnswerCard response={turn.response} />}
       </div>
     </div>
   );

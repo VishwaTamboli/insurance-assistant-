@@ -90,11 +90,33 @@ function classifyQuestion(question: string): { topic: string; outOfScope: boolea
   return { topic, outOfScope: false, aspects };
 }
 
+// Detect requests asking to list/show the available policies, plans, or insurers in the
+// system (e.g., "list the policies", "what policies do you have?"). These are standalone
+// catalog requests and must never borrow the previous turn's subject as a follow-up.
+export function isPolicyCatalogRequest(question: string): boolean {
+  const q = question.trim().toLowerCase().replace(/[?!.]+$/, '').trim();
+  return /^(?:please\s+)?(?:(?:can you |could you )?(?:list|show|give me|tell me|what are|which are|display|see|name)\s+)?(?:all\s+)?(?:the\s+)?(?:available\s+|approved\s+|supported\s+)?(?:health\s+)?(?:insurance\s+)?(?:policies|plans|insurers|policy documents|documents)(?:\s+(?:available|here|you have|do you have|are available|are there|you support|covered))?$/.test(q)
+    || /\b(?:what|which)\s+(?:health\s+)?(?:insurance\s+)?(?:policies|plans|insurers|documents)\s+(?:do you have|are available|can you|do you support|do you cover|are supported)\b/.test(q);
+}
+
 export function understand(
   question: string,
   history: ConversationTurn[] = [],
   planCode: string,
 ): QuestionUnderstanding {
+  if (isPolicyCatalogRequest(question)) {
+    return {
+      topic: 'catalog',
+      outOfScope: false,
+      format: { kind: 'table', strict: false },
+      subject: 'available policies',
+      aspects: ['coverage'],
+      country: null,
+      secondaryPlanCode: null,
+      followUp: false,
+    };
+  }
+
   const detection = classifyQuestion(question);
   const prior = history.length > 0 ? history[history.length - 1] : undefined;
 
@@ -197,6 +219,7 @@ const STOP_WORDS = new Set([
   'steps', 'step', 'example', 'details', 'first', 'second', 'third', 'fourth', 'fifth', 'make', 'made', 'only',
   'requirement', 'requirements', 'enrol', 'enrolment', 'enroll', 'enrollment', 'join', 'membership', 'member', 'of', 'plan',
   'policy', 'policies', 'available', 'provides', 'highest', 'lowest', 'best', 'most', 'least',
+  'low', 'high', 'cheap', 'cheaper', 'cheapest', 'affordable', 'expensive', 'better', 'good', 'top', 'tier',
   'pre', 'just',
   'up', 'us', 'use', 'want', 'was', 'way', 'we', 'were', 'what', 'when', 'where', 'which', 'while', 'who', 'why',
   'will', 'with', 'without', 'would', 'you', 'your', 'covered', 'covers', 'cover', 'covering', 'coverage',

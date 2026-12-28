@@ -1,5 +1,5 @@
 import { ApiError } from './client';
-import type { AnswerRequest, AnswerResponse, AuditInfo, IntentInfo, PolicyInfo } from './types';
+import type { AnswerRequest, AnswerResponse, AuditInfo, DocumentInfo, IntentInfo, PolicyInfo } from './types';
 
 // Typed SSE client for POST /api/ask/stream (phase 5 counterpart of client.ask).
 // Events follow the backend contract in docs/frontend-plan.md: stage, policy, final,
@@ -20,7 +20,7 @@ const STAGE_NAMES: readonly StageName[] = [
 
 export type StreamEvent =
   | { type: 'stage'; stage: StageName; intent?: IntentInfo | null; audit?: AuditInfo | null }
-  | { type: 'policy'; policy: PolicyInfo | null }
+  | { type: 'policy'; policy: PolicyInfo | null; document: DocumentInfo | null; clarificationError: string | null }
   | { type: 'final'; response: AnswerResponse }
   | { type: 'error'; message: string };
 
@@ -105,8 +105,17 @@ function parseEventBlock(block: string): StreamEvent | null {
       return { type: 'stage', stage: stage as StageName, intent, audit };
     }
     case 'policy': {
-      const { policy } = data as { policy?: PolicyInfo | null };
-      return { type: 'policy', policy: policy ?? null };
+      const { policy, document, clarificationError } = data as {
+        policy?: PolicyInfo | null;
+        document?: DocumentInfo | null;
+        clarificationError?: string | null;
+      };
+      return {
+        type: 'policy',
+        policy: policy ?? null,
+        document: document ?? null,
+        clarificationError: clarificationError ?? null,
+      };
     }
     case 'final': {
       const response = data as Partial<AnswerResponse> | null;

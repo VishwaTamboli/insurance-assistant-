@@ -32,9 +32,48 @@ export async function retrieve(state: GraphState): Promise<GraphUpdate> {
   }
   if (!planCode && !jurisdiction) {
     const documents = await listApprovedProductDocuments();
+    if (state.intent?.topic === 'catalog') {
+      const catalogHits: SearchHit[] = documents.map((doc) => {
+        const typeLabel = doc.documentType === 'CUSTOMER_INFORMATION_SHEET'
+          ? 'Customer Information Sheet (CIS)'
+          : doc.documentType === 'POLICY_WORDING'
+            ? 'Policy Wording'
+            : doc.documentType;
+        const details = [
+          doc.insurer ?? doc.title,
+          doc.product,
+          typeLabel,
+          doc.sourceFilename,
+          doc.pageCount ? `${doc.pageCount} pages` : null,
+        ].filter((value): value is string => Boolean(value)).join(' — ');
+        return {
+          id: `catalog-${doc.id}`,
+          section: doc.title,
+          content: details,
+          score: 1,
+          documentType: doc.documentType,
+          sourceFilename: doc.sourceFilename,
+          insurer: doc.insurer ?? undefined,
+          product: doc.product ?? undefined,
+          productVariant: doc.productVariant ?? undefined,
+          uin: doc.uin ?? undefined,
+        };
+      });
+      return {
+        evidence: catalogHits,
+        queryEvidence: [{ query: state.question, hits: catalogHits, documentTitle: 'approved policy catalog' }],
+        selectedPolicy: null,
+        selectedDocument: null,
+        resolutionError: null,
+      };
+    }
+
+    const scopedDocuments = state.intent?.topic === 'comparison'
+      ? documents
+      : scopeToNamedInsurer(state.question, documents);
     const results = state.intent?.topic === 'comparison'
-      ? await retrieveComparisonAcrossProducts(documents, state.queries)
-      : await retrieveAcrossApprovedDocuments(documents, state.queries);
+      ? await retrieveComparisonAcrossProducts(scopedDocuments, state.queries)
+      : await retrieveAcrossApprovedDocuments(scopedDocuments, state.queries);
     const evidence = results.flatMap(({ hits }) => hits);
     return { evidence, queryEvidence: results, selectedPolicy: null, selectedDocument: null, resolutionError: null };
   }
@@ -115,6 +154,38 @@ async function retrieveAcrossApprovedDocuments(documents: ProductDocument[], que
     hits,
     documentTitle: 'approved PDF corpus',
   }));
+}
+
+// When a customer clearly names exactly one insurer in a non-comparison question without
+// selecting a document in the UI dropdown, restrict search to that insurer's documents.
+const INSURER_ALIASES: Array<{ key: string; pattern: RegExp; matchDoc: (doc: ProductDocument) => boolean }> = [
+  {
+    key: 'hdfc',
+    pattern: /\b(?:hdfc|ergo|optima)\b/i,
+    matchDoc: (doc) => /hdfc|ergo/i.test(`${doc.insurer ?? ''} ${doc.sourceFilename}`),
+  },
+  {
+    key: 'icici',
+    pattern: /\b(?:icici|lombard)\b/i,
+    matchDoc: (doc) => /icici|lombard/i.test(`${doc.insurer ?? ''} ${doc.sourceFilename}`),
+  },
+  {
+    key: 'sbi',
+    pattern: /\bsbi\b/i,
+    matchDoc: (doc) => /sbi/i.test(`${doc.insurer ?? ''} ${doc.sourceFilename}`),
+  },
+  {
+    key: 'aditya-birla',
+    pattern: /\b(?:aditya\s+birla|adityabirla|activ\s*one)\b/i,
+    matchDoc: (doc) => /aditya\s*birla|adityabirla|activ\s*one/i.test(`${doc.insurer ?? ''} ${doc.sourceFilename}`),
+  },
+];
+
+function scopeToNamedInsurer(question: string, documents: ProductDocument[]): ProductDocument[] {
+  const matched = INSURER_ALIASES.filter((alias) => alias.pattern.test(question));
+  if (matched.length !== 1) return documents;
+  const filtered = documents.filter(matched[0].matchDoc);
+  return filtered.length > 0 ? filtered : documents;
 }
 
 // "Gold Health Plan (France)" → "GOLD"; keeps comparison logs readable.

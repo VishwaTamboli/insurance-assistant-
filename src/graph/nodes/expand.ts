@@ -19,7 +19,7 @@ const ANCHORS: Record<Aspect, string[]> = {
   benefit: ['hospital benefits', 'out-patient benefits consultations'],
   'waiting-period': ['waiting period'],
   'pre-authorisation': ['pre-authorisation', 'notify emergency admission'],
-  cost: ['excess claim', 'cost sharing deductible'],
+  cost: ['co-payment sub-limit deductible', 'excess claim', 'cost sharing deductible'],
   // Eligibility questions need the policy's actual enrolment vocabulary. The Gold FR
   // document expresses this through the Definitions section and the Certificate of
   // Insurance rather than a standalone "eligibility" heading.
@@ -36,7 +36,7 @@ const ANCHORS: Record<Aspect, string[]> = {
   'summary-request': ['hospital treatment', 'treatment abroad', 'out-patient benefits', 'waiting period', 'Exclusions'],
   'source-specific': ['hospital treatment cover'],
   'missing-information': [],
-  comparison: ['hospital treatment cover', 'treatment abroad', 'annual limit', 'Exclusions'],
+  comparison: ['hospital treatment cover', 'waiting period', 'annual limit', 'Exclusions'],
 };
 
 const MAX_QUERIES = 6;

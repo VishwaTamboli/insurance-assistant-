@@ -12,40 +12,54 @@ import { normalize } from './quote-check.ts';
 export interface Tools {
   sectionOf: (chunkId: string) => string;
   policyOf: (chunkId: string) => string;
+  isRealPdf?: (chunkId: string) => boolean;
   format: Format;
   used: Claim[];
   subject: string;
 }
 
+function escapeCell(value: string): string {
+  return value.replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim();
+}
+
+function claimTextWithPolicy(claim: Claim, used: Claim[], tools: Tools): string {
+  const policies = new Set(used.map((c) => tools.policyOf(c.chunkIds[0])));
+  if (policies.size <= 1 || !tools.isRealPdf?.(claim.chunkIds[0])) return claim.text;
+  const label = tools.policyOf(claim.chunkIds[0]);
+  const coreName = label.replace(/\s*\(CIS\)$/, '').trim();
+  if (claim.text.toLowerCase().includes(coreName.toLowerCase())) return claim.text;
+  return `**${label}:** ${claim.text}`;
+}
+
 // A claim's citation marker is its position in the printed answer, so the [n]s always
 // line up with the citations array the API returns — even when a format prints a subset.
-function marked(claims: Claim[]): string[] {
-  return claims.map((claim, index) => `${claim.text} [${index + 1}]`);
+function marked(claims: Claim[], tools: Tools): string[] {
+  return claims.map((claim, index) => `${claimTextWithPolicy(claim, claims, tools)} [${index + 1}]`);
 }
 
 const ANSWERS: Record<FormatKind, (used: Claim[], tools: Tools) => string> = {
-  direct: (used) => marked(used).join('\n'),
+  direct: (used, tools) => marked(used, tools).join('\n'),
 
-  short: (used) => marked(used).join('\n'),
+  short: (used, tools) => marked(used, tools).join('\n'),
 
-  bullets: (used) => used.map((claim, index) => `- ${claim.text} [${index + 1}]`).join('\n'),
+  bullets: (used, tools) => used.map((claim, index) => `- ${claimTextWithPolicy(claim, used, tools)} [${index + 1}]`).join('\n'),
 
-  numbered: (used) => used.map((claim, index) => `${index + 1}. ${claim.text} [${index + 1}]`).join('\n'),
+  numbered: (used, tools) => used.map((claim, index) => `${index + 1}. ${claimTextWithPolicy(claim, used, tools)} [${index + 1}]`).join('\n'),
 
-  summary: (used, { format }) =>
-    `${format.strict ? '' : 'Key points:\n'}${used.map((claim, index) => `${index + 1}. ${claim.text} [${index + 1}]`).join('\n')}`,
+  summary: (used, tools) =>
+    `${tools.format.strict ? '' : 'Key points:\n'}${used.map((claim, index) => `${index + 1}. ${claimTextWithPolicy(claim, used, tools)} [${index + 1}]`).join('\n')}`,
 
-  steps: (used) =>
-    used.map((claim, index) => `Step ${index + 1}: ${claim.text} [${index + 1}]`).join('\n'),
+  steps: (used, tools) =>
+    used.map((claim, index) => `Step ${index + 1}: ${claimTextWithPolicy(claim, used, tools)} [${index + 1}]`).join('\n'),
 
-  detailed: (used, { sectionOf, used: claims }) =>
+  detailed: (_used, { sectionOf, used: claims }) =>
     claims.map((claim, index) => {
       const detail = claim.quote.length > claim.text.length ? claim.quote : null;
-      return `${marked([claim])[0]}${detail ? `\n    from section ${sectionOf(claim.chunkIds[0])}: ${detail}` : ''}`;
+      return `${claim.text} [${index + 1}]${detail ? `\n    from section ${sectionOf(claim.chunkIds[0])}: ${detail}` : ''}`;
     }).join('\n'),
 
   example: (used) =>
-    `For example, the policy wording says: ${used[0].text} [1]`,
+    used.length > 0 ? `For example, the policy wording says: ${used[0].text} [1]` : '',
 
   sources: (used, { sectionOf }) =>
     used.map((claim, index) => `${sectionOf(claim.chunkIds[0])} [${index + 1}]\n  "${claim.quote}"`).join('\n'),
@@ -54,8 +68,8 @@ const ANSWERS: Record<FormatKind, (used: Claim[], tools: Tools) => string> = {
     const policies = new Set(used.map((claim) => policyOf(claim.chunkIds[0])));
     const header = policies.size > 1 ? 'Policy | What the wording says' : 'Section | What your policy says';
     const cell = policies.size > 1
-      ? (claim: Claim, index: number) => `${policyOf(claim.chunkIds[0])} | ${claim.text} [${index + 1}]`
-      : (claim: Claim, index: number) => `${sectionOf(claim.chunkIds[0])} | ${claim.text} [${index + 1}]`;
+      ? (claim: Claim, index: number) => `${escapeCell(policyOf(claim.chunkIds[0]))} | ${escapeCell(claim.text)} [${index + 1}]`
+      : (claim: Claim, index: number) => `${escapeCell(sectionOf(claim.chunkIds[0]))} | ${escapeCell(claim.text)} [${index + 1}]`;
     return [header, '--- | ---', ...used.map(cell)].join('\n');
   },
 };
@@ -107,11 +121,37 @@ export function sectionLookup(state: { evidence: SearchHit[] }): (chunkId: strin
   return (chunkId) => byId.get(chunkId) ?? 'unknown section';
 }
 
-// id → the policy document the chunks were searched in, from the per-query evidence that
-// retrieve tagged. Only a comparison run has two different titles.
+export function shortPolicyLabel(hit: SearchHit): string {
+  const raw = hit.insurer?.trim() || hit.sourceFilename?.trim() || '';
+  if (!raw) return '';
+  let name = raw
+    .replace(/\b(?:General|Health)\s+Insurance\s+Co(?:mpany|\.)?\s*(?:Limited|Ltd\.?)?/gi, '')
+    .replace(/\b(?:Limited|Ltd\.?)$/gi, '')
+    .replace(/\.pdf$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/^aditya\s*birla$/i.test(name)) name = 'Aditya Birla Health';
+  else if (/^hdfc\s*ergo$/i.test(name)) name = 'HDFC ERGO';
+  else if (/^icici\s*lombard$/i.test(name)) name = 'ICICI Lombard';
+  else if (/^sbi$/i.test(name)) name = 'SBI General';
+  const isCis = hit.documentType === 'CUSTOMER_INFORMATION_SHEET';
+  return isCis ? `${name} (CIS)` : name;
+}
+
+// id → the policy document the chunks were searched in. Real PDF hits carry insurer and
+// sourceFilename directly, so check evidence first; fall back to queryEvidence titles
+// for legacy plans (GOLD, PLATINUM).
 export function policyLookup(state: { queryEvidence: { documentTitle?: string; hits: SearchHit[] }[] } & { evidence: SearchHit[] }): (chunkId: string) => string {
-  return (chunkId) => state.queryEvidence.find(({ hits }) => hits.some((hit) => hit.id === chunkId))?.documentTitle
-    ?? 'your policy';
+  const byId = new Map(state.evidence.map((hit) => [hit.id, hit]));
+  return (chunkId) => {
+    const hit = byId.get(chunkId);
+    if (hit && (hit.insurer || hit.sourceFilename)) {
+      const label = shortPolicyLabel(hit);
+      if (label) return label;
+    }
+    return state.queryEvidence.find(({ hits }) => hits.some((h) => h.id === chunkId))?.documentTitle
+      ?? 'your policy';
+  };
 }
 
 /** A citation string built only from one retrieved hit's stored metadata. */
@@ -134,12 +174,31 @@ export function formatRetrievedCitations(state: {
   evidence: SearchHit[];
   draft?: { claims: Claim[] };
 }): string[] {
+  const claims = state.draft?.claims ?? [];
+  const usedClaimIndices = new Set<number>();
+
   return (state.final?.citations ?? []).flatMap((citation) => {
     const candidates = state.evidence.filter((candidate) => candidate.section === citation);
-    const hit = candidates.find((candidate) => state.draft?.claims.some((claim) =>
+
+    // Match each citation position to its own supporting claim so repeated/empty
+    // section headings across insurers don't all collapse onto the first matching hit.
+    for (let index = 0; index < claims.length; index += 1) {
+      if (usedClaimIndices.has(index)) continue;
+      const claim = claims[index];
+      const hit = candidates.find((candidate) =>
+        claim.chunkIds.includes(candidate.id)
+        && claim.quote.length > 0
+        && normalize(candidate.content).includes(normalize(claim.quote)));
+      if (hit) {
+        usedClaimIndices.add(index);
+        return [formatSourceCitation(hit)];
+      }
+    }
+
+    const fallbackHit = candidates.find((candidate) => claims.some((claim) =>
       claim.chunkIds.includes(candidate.id)
       && claim.quote.length > 0
       && normalize(candidate.content).includes(normalize(claim.quote))));
-    return hit ? [formatSourceCitation(hit)] : [];
+    return fallbackHit ? [formatSourceCitation(fallbackHit)] : [];
   });
 }

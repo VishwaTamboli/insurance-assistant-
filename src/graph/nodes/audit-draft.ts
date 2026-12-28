@@ -36,6 +36,10 @@ export async function auditDraft(
   callAudit: (prompt: string) => Promise<z.infer<typeof AuditSchema>> = defaultAuditCall,
 ): Promise<GraphUpdate> {
   const { claims } = state.draft;
+  // Catalog listings come straight from the approved document registry in Postgres.
+  if (state.intent?.topic === 'catalog' && claims.length > 0) {
+    return report({ verdict: 'pass', issues: [], confidence: 0.95 });
+  }
   // Nothing to audit: the evidence didn't answer the question (or nothing was retrieved).
   // Deterministic reject → the graph routes to human review, and no invented answer exists.
   if (claims.length === 0) {

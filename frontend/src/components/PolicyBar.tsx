@@ -1,5 +1,4 @@
-import type { PolicyInfo } from '../api/types';
-import type { ProductDocumentSelector } from '../api/types';
+import type { PolicyInfo, ProductDocumentSelector } from '../api/types';
 import { DocumentPicker } from './DocumentPicker';
 
 // The policy that governs the answer, and the member's plan picker before any question.
@@ -13,8 +12,8 @@ interface Props {
   jurisdiction: string;
   onPlanChange: (planCode: string) => void;
   onJurisdictionChange: (jurisdiction: string) => void;
-  document: ProductDocumentSelector;
-  onDocumentChange: (document: ProductDocumentSelector) => void;
+  document: ProductDocumentSelector | undefined;
+  onDocumentChange: (document: ProductDocumentSelector | undefined) => void;
 }
 
 export function PolicyBar({ planCode, jurisdiction, onPlanChange, onJurisdictionChange, document, onDocumentChange }: Props) {
@@ -54,8 +53,6 @@ export function PolicyBar({ planCode, jurisdiction, onPlanChange, onJurisdiction
   );
 }
 
-// Caption under the picker: what the standing selection means before an answer arrives.
-// Once an answer resolves the policy in force, the answer card shows that instead.
 export function PolicyLabel({
   policy,
   planCode,

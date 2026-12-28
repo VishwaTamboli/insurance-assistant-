@@ -2,7 +2,7 @@ import type { Claim, Final, GraphState, GraphUpdate } from '../state.ts';
 import type { Format } from '../understanding.ts';
 import {
   pickClaims, policyLookup, relates, renderFallback,
-  sectionLookup, type Tools,
+  sectionLookup, shortPolicyLabel, type Tools,
 } from './render.ts';
 import type { SearchHit } from '../../retrieval/search.ts';
 import { log } from './log.ts';
@@ -15,6 +15,11 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
       confidence: 0,
     };
     return log('synthesize', { final }, 'customer-specific details unavailable in the generic CIS');
+  }
+
+  const catalog = catalogAnswer(state);
+  if (catalog) {
+    return log('synthesize', { final: catalog }, `policy catalog table with ${state.evidence.length} documents`);
   }
 
   const maternityAnswer = verifiedMaternityWaitingAnswer(state);
@@ -55,9 +60,11 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
   const claims = state.draft.claims;
   const format = state.intent?.format ?? ({ kind: 'direct' } as Format);
   const subject = state.intent?.subject ?? '';
+  const evidenceById = new Map((state.evidence ?? []).map((hit) => [hit.id, hit]));
   const tools: Tools = {
     sectionOf: sectionLookup(state),
     policyOf: policyLookup(state),
+    isRealPdf: (chunkId) => Boolean(evidenceById.get(chunkId)?.sourceFilename),
     format,
     used: claims,
     subject,
@@ -88,8 +95,20 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
 }
 
 export function unavailablePart(state: GraphState): string {
-  const ignored = new Set([state.question, ...state.queries, ...state.queryEvidence.map(({ query }) => query)]);
-  const parts = [...new Set((state.draft?.unanswered ?? []).map((item) => item.trim()).filter((item) => item && !ignored.has(item)))];
+  const ignored = new Set([
+    state.question ?? '',
+    ...(state.queries ?? []),
+    ...(state.queryEvidence ?? []).map(({ query }) => query),
+  ].map((s) => s.trim().toLowerCase()));
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const raw of state.draft?.unanswered ?? []) {
+    const cleaned = raw.trim().replace(/\s+/g, ' ');
+    const key = cleaned.toLowerCase();
+    if (!cleaned || ignored.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    parts.push(cleaned);
+  }
   return parts.length > 0
     ? `The policy does not specify: ${parts.join('; ')}`
     : state.draft?.unanswered?.length
@@ -97,11 +116,40 @@ export function unavailablePart(state: GraphState): string {
       : '';
 }
 
+function catalogAnswer(state: GraphState): Final | null {
+  if (state.intent?.topic !== 'catalog' || (state.evidence ?? []).length === 0) return null;
+  const rows = state.evidence.map((hit) => {
+    const insurer = shortPolicyLabel(hit).replace(/\s*\(CIS\)$/, '').replace(/\|/g, '\\|').trim() || hit.insurer || 'Insurer';
+    const plan = (hit.product || hit.section || 'Health Insurance Policy').replace(/\|/g, '\\|').trim();
+    const type = hit.documentType === 'CUSTOMER_INFORMATION_SHEET'
+      ? 'Customer Info Sheet (CIS)'
+      : hit.documentType === 'POLICY_WORDING'
+        ? 'Policy Wording'
+        : hit.documentType ?? 'Policy Document';
+    const file = (hit.sourceFilename ?? '').replace(/\|/g, '\\|');
+    return `${insurer} | ${plan} | ${type} | ${file}`;
+  });
+  const answer = [
+    'Here are the approved health insurance policy documents available to search and compare:',
+    '',
+    'Insurer | Plan / Document | Type | File',
+    '--- | --- | --- | ---',
+    ...rows,
+    '',
+    'Ask about any specific policy (for example, waiting periods, exclusions, or cancer cover) or compare them side by side.',
+  ].join('\n');
+  return {
+    answer,
+    citations: [],
+    confidence: state.audit?.confidence ?? 0.95,
+  };
+}
+
 function verifiedMaternityWaitingAnswer(state: GraphState): Final | null {
-  const question = state.question.toLowerCase();
+  const question = (state.question ?? '').toLowerCase();
   if (!question.includes('maternity') || !question.includes('waiting')) return null;
 
-  const supporting = state.evidence.find((hit) => {
+  const supporting = (state.evidence ?? []).find((hit) => {
     const text = `${hit.section}\n${hit.content}`.toLowerCase();
     return text.includes('maternity') && text.includes('48 months');
   });
@@ -116,7 +164,7 @@ function verifiedMaternityWaitingAnswer(state: GraphState): Final | null {
 }
 
 function isCustomerSpecificCisRequest(state: GraphState): boolean {
-  const question = state.question.toLowerCase();
+  const question = (state.question ?? '').toLowerCase();
   return state.selectedDocument?.documentType === 'CUSTOMER_INFORMATION_SHEET'
     && /\b(my|individual|personal|your)\b/.test(question)
     && /\b(premium|sum insured)\b/.test(question);

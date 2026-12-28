@@ -77,3 +77,71 @@ test('unsupported synthesis identifies the unanswered question and remains human
   } as never);
   assert.equal(result.final?.answer, 'The retrieved policy evidence does not address this question: What is the policy loan interest rate?');
 });
+
+test('research fallback skips bare outline markers and truncated lines', () => {
+  const claims = fallbackClaims({
+    intent: { subject: 'cancer treatment', topic: 'comparison' },
+    evidence: [
+      {
+        id: 'garbage-marker',
+        section: '7. Cancer of Specified Severity:',
+        content: '7. Cancer of Specified Severity:\n\na. III.\nbaldness with',
+        score: 1,
+      },
+      {
+        id: 'clean-cancer',
+        section: '1. Cancer of specified severity',
+        content: '1. Cancer of specified severity\n\nA malignant tumour characterized by the uncontrolled growth\nand spread of malignant cells is covered under this benefit.',
+        score: 0.9,
+      },
+    ],
+    queryEvidence: [
+      {
+        query: 'cancer treatment',
+        hits: [
+          { id: 'garbage-marker', section: '7. Cancer of Specified Severity:', content: 'a.', score: 1 },
+          { id: 'clean-cancer', section: '1. Cancer of specified severity', content: 'A malignant tumour', score: 0.9 },
+        ],
+      },
+    ],
+  } as never);
+  assert.deepEqual(claims.map((claim) => claim.chunkIds), [['clean-cancer']]);
+  assert.match(claims[0].text, /uncontrolled growth and spread of malignant cells is covered under this benefit\.$/);
+  assert.doesNotMatch(claims[0].text, /^(?:a\.|III\.)$/);
+});
+
+test('catalog synthesis renders a clean table of approved documents', async () => {
+  const result = await synthesize({
+    question: 'list the policies',
+    intent: { topic: 'catalog', outOfScope: false, format: { kind: 'table' }, subject: 'available policies', aspects: ['coverage'], country: null, secondaryPlanCode: null, followUp: false },
+    audit: { verdict: 'pass', issues: [], confidence: 0.95 },
+    draft: { claims: [], unanswered: [] },
+    evidence: [
+      {
+        id: 'catalog-1',
+        section: 'HDFC ERGO',
+        content: 'HDFC ERGO — Optima Secure',
+        score: 1,
+        sourceFilename: 'HDFC.pdf',
+        documentType: 'POLICY_WORDING',
+        insurer: 'HDFC ERGO General Insurance Company Limited',
+        product: 'Optima Secure',
+      },
+      {
+        id: 'catalog-2',
+        section: 'SBI General',
+        content: 'SBI General — Health Alpha',
+        score: 1,
+        sourceFilename: 'SBI CIS.pdf',
+        documentType: 'CUSTOMER_INFORMATION_SHEET',
+        insurer: 'SBI General Insurance Company Limited',
+        product: 'Health Alpha',
+      },
+    ],
+    queryEvidence: [],
+  } as never);
+  assert.match(result.final?.answer ?? '', /Insurer \| Plan \/ Document \| Type \| File/);
+  assert.match(result.final?.answer ?? '', /HDFC ERGO \| Optima Secure \| Policy Wording \| HDFC\.pdf/);
+  assert.match(result.final?.answer ?? '', /SBI General \| Health Alpha \| Customer Info Sheet \(CIS\) \| SBI CIS\.pdf/);
+  assert.deepEqual(result.final?.citations, []);
+});

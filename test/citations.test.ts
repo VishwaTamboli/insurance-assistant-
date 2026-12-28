@@ -55,3 +55,23 @@ test('omits a citation when no retrieved hit supports the claim quote', () => {
   });
   assert.deepEqual(citations, []);
 });
+
+test('maps duplicate or empty section headings to each claim’s own insurer hit', () => {
+  const evidence = [
+    hit({ id: 'hdfc-c', section: '', content: 'HDFC covers cancer.', sourceFilename: 'HDFC.pdf', documentType: 'POLICY_WORDING', insurer: 'HDFC ERGO', product: 'Optima', page: 12 }),
+    hit({ id: 'icici-c', section: '', content: 'ICICI covers cancer.', sourceFilename: 'ICICI.pdf', documentType: 'POLICY_WORDING', insurer: 'ICICI Lombard', product: 'Complete', page: 18 }),
+  ];
+  const citations = formatRetrievedCitations({
+    final: { citations: ['', ''] },
+    evidence,
+    draft: {
+      claims: [
+        { text: 'HDFC covers cancer.', chunkIds: ['hdfc-c'], quote: 'HDFC covers cancer.' },
+        { text: 'ICICI covers cancer.', chunkIds: ['icici-c'], quote: 'ICICI covers cancer.' },
+      ],
+    },
+  });
+  assert.equal(citations.length, 2);
+  assert.match(citations[0], /^HDFC\.pdf .*PDF page 12$/);
+  assert.match(citations[1], /^ICICI\.pdf .*PDF page 18$/);
+});

@@ -14,8 +14,7 @@ export interface AnswerRequest {
 
 export type ProductDocumentType = 'POLICY_WORDING' | 'CUSTOMER_INFORMATION_SHEET' | 'POLICY_SCHEDULE';
 
-// Keep this wire shape aligned with the backend ProductDocumentSelector. The UI only
-// exposes approved PDF filenames; metadata filters remain available to future clients.
+// Keep this wire shape aligned with the backend ProductDocumentSelector.
 export interface ProductDocumentSelector {
   sourceFilename?: string;
   insurer?: string;
@@ -23,6 +22,16 @@ export interface ProductDocumentSelector {
   uin?: string;
   documentType?: ProductDocumentType;
   productVariant?: string | null;
+}
+
+export interface DocumentInfo {
+  id: string;
+  sourceFilename: string;
+  documentType: ProductDocumentType;
+  insurer: string;
+  product: string;
+  productVariant: string | null;
+  uin: string | null;
 }
 
 export interface HistoryTurn {
@@ -51,6 +60,8 @@ export interface Source {
   pageEnd?: number;
   insurer?: string;
   product?: string;
+  productVariant?: string | null;
+  uin?: string | null;
 }
 
 // The three ways a run can end (see the backend contract):
@@ -79,6 +90,8 @@ export interface AnswerResponse {
   audit: AuditInfo | null;
   intent: IntentInfo | null;
   policy: PolicyInfo | null;
+  document?: DocumentInfo | null;
+  clarificationError?: string;
   sources: Source[];
   unanswered: string[];
 }

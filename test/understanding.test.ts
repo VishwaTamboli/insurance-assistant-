@@ -371,3 +371,28 @@ test('plain questions keep the direct format', () => {
   assert.equal(detectFormat('Am I covered for dental treatment?').kind, 'direct');
   assert.equal(understood('Am I covered for dental treatment?').format.kind, 'direct');
 });
+
+test('catalog request after a cancer turn does not inherit the prior subject', () => {
+  const cancerTurn: ConversationTurn = {
+    question: 'which policy is best for cancer treatment with low cost',
+    answer: 'Cancer treatment wording comparison.',
+  };
+  const result = understood('list the policies', [cancerTurn]);
+  assert.equal(result.topic, 'catalog');
+  assert.equal(result.followUp, false);
+  assert.equal(result.outOfScope, false);
+  assert.equal(result.subject, 'available policies');
+  assert.equal(result.format.kind, 'table');
+});
+
+test('list of exclusions is not misclassified as a policy catalog request', () => {
+  const result = understood('list the exclusions');
+  assert.equal(result.topic, 'exclusion');
+  assert.notEqual(result.topic, 'catalog');
+});
+
+test('comparison question drops noise adjectives like low and cost from subject', () => {
+  const result = understood('which policy is best for cancer treatment with low cost');
+  assert.equal(result.topic, 'comparison');
+  assert.equal(result.subject, 'cancer treatment');
+});

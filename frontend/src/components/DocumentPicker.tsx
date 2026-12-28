@@ -1,39 +1,108 @@
 import type { ProductDocumentSelector } from '../api/types';
 
-export const APPROVED_DOCUMENTS: ReadonlyArray<{
+export interface ApprovedDocumentItem {
   filename: string;
+  insurer: string;
+  shortLabel: string;
   label: string;
   type: 'POLICY_WORDING' | 'CUSTOMER_INFORMATION_SHEET';
-}> = [
-  { filename: 'Aditya Birla.pdf', label: 'Aditya Birla · Policy wording', type: 'POLICY_WORDING' },
-  { filename: 'Adityabirla CIS.pdf', label: 'Aditya Birla · Customer sheet', type: 'CUSTOMER_INFORMATION_SHEET' },
-  { filename: 'HDFC.pdf', label: 'HDFC ERGO · Policy wording', type: 'POLICY_WORDING' },
-  { filename: 'hdfc CIS.pdf', label: 'HDFC ERGO · Customer sheet', type: 'CUSTOMER_INFORMATION_SHEET' },
-  { filename: 'ICICI.pdf', label: 'ICICI Lombard · Policy wording', type: 'POLICY_WORDING' },
-  { filename: 'SBI.pdf', label: 'SBI General · Policy wording', type: 'POLICY_WORDING' },
-  { filename: 'SBI CIS.pdf', label: 'SBI General · Customer sheet', type: 'CUSTOMER_INFORMATION_SHEET' },
+  typeLabel: string;
+}
+
+export const APPROVED_DOCUMENTS: ReadonlyArray<ApprovedDocumentItem> = [
+  {
+    filename: 'Aditya Birla.pdf',
+    insurer: 'Aditya Birla',
+    shortLabel: 'Aditya Birla · Wording',
+    label: 'Aditya Birla — Policy Wording',
+    type: 'POLICY_WORDING',
+    typeLabel: 'Policy Wording',
+  },
+  {
+    filename: 'Adityabirla CIS.pdf',
+    insurer: 'Aditya Birla',
+    shortLabel: 'Aditya Birla · CIS',
+    label: 'Aditya Birla — Customer Info Sheet',
+    type: 'CUSTOMER_INFORMATION_SHEET',
+    typeLabel: 'Customer Information Sheet',
+  },
+  {
+    filename: 'HDFC.pdf',
+    insurer: 'HDFC ERGO',
+    shortLabel: 'HDFC ERGO · Wording',
+    label: 'HDFC ERGO — Policy Wording',
+    type: 'POLICY_WORDING',
+    typeLabel: 'Policy Wording',
+  },
+  {
+    filename: 'hdfc CIS.pdf',
+    insurer: 'HDFC ERGO',
+    shortLabel: 'HDFC ERGO · CIS',
+    label: 'HDFC ERGO — Customer Info Sheet',
+    type: 'CUSTOMER_INFORMATION_SHEET',
+    typeLabel: 'Customer Information Sheet',
+  },
+  {
+    filename: 'ICICI.pdf',
+    insurer: 'ICICI Lombard',
+    shortLabel: 'ICICI Lombard · Wording',
+    label: 'ICICI Lombard — Policy Wording',
+    type: 'POLICY_WORDING',
+    typeLabel: 'Policy Wording',
+  },
+  {
+    filename: 'SBI.pdf',
+    insurer: 'SBI General',
+    shortLabel: 'SBI General · Wording',
+    label: 'SBI General — Policy Wording',
+    type: 'POLICY_WORDING',
+    typeLabel: 'Policy Wording',
+  },
+  {
+    filename: 'SBI CIS.pdf',
+    insurer: 'SBI General',
+    shortLabel: 'SBI General · CIS',
+    label: 'SBI General — Customer Info Sheet',
+    type: 'CUSTOMER_INFORMATION_SHEET',
+    typeLabel: 'Customer Information Sheet',
+  },
 ];
 
 interface Props {
-  value: ProductDocumentSelector;
-  onChange: (value: ProductDocumentSelector) => void;
+  value: ProductDocumentSelector | undefined;
+  onChange: (value: ProductDocumentSelector | undefined) => void;
 }
 
 export function DocumentPicker({ value, onChange }: Props) {
-  const selected = value.sourceFilename ?? APPROVED_DOCUMENTS[0].filename;
+  const selected = value?.sourceFilename ?? '';
+
   return (
     <label className="document-picker">
-      <span>Document</span>
+      <svg className="picker-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M5.5 3.5h6l3.5 3.5v9.5a1 1 0 0 1-1 1h-8.5a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M11.5 3.5V7H15M7.5 10.5h5M7.5 13.5h3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      </svg>
+      <span className="picker-label">Scope</span>
       <select
-        aria-label="Policy document"
+        aria-label="Policy document scope"
         value={selected}
         onChange={event => {
-          const document = APPROVED_DOCUMENTS.find(item => item.filename === event.target.value) ?? APPROVED_DOCUMENTS[0];
-          onChange({ sourceFilename: document.filename, documentType: document.type });
+          const filename = event.target.value;
+          if (!filename) {
+            onChange(undefined);
+            return;
+          }
+          const doc = APPROVED_DOCUMENTS.find(item => item.filename === filename);
+          onChange(doc ? { sourceFilename: doc.filename, documentType: doc.type } : undefined);
         }}
         className="policy-select document-select"
       >
-        {APPROVED_DOCUMENTS.map(document => <option key={document.filename} value={document.filename}>{document.label}</option>)}
+        <option value="">All approved policies (7)</option>
+        {APPROVED_DOCUMENTS.map(doc => (
+          <option key={doc.filename} value={doc.filename}>
+            {doc.label}
+          </option>
+        ))}
       </select>
     </label>
   );

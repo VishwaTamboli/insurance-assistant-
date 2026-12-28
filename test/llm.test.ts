@@ -97,7 +97,8 @@ test('fallback list formatting keeps each point and citation together', () => {
     subject: '',
   };
   assert.equal(renderFallback(claims, tools), '- First condition. [1]\n- Second condition. [2]');
-  assert.equal(renderFallback(claims, { ...tools, format: { kind: 'numbered' as const } }), '1. First condition.\n2. Second condition.');
+  assert.equal(renderFallback(claims, { ...tools, format: { kind: 'numbered' as const } }), '1. First condition. [1]\n2. Second condition. [2]');
+  assert.equal(renderFallback(claims, { ...tools, format: { kind: 'detailed' as const } }), 'First condition. [1]\nSecond condition. [2]');
 });
 
 test('synthesis renders audited claims deterministically with policy citations', async () => {
@@ -129,6 +130,49 @@ test('synthesis renders audited claims deterministically with policy citations',
     citations: ['chunk-a', 'chunk-b'],
     confidence: 0.9,
   });
+});
+
+test('real-PDF comparison table uses insurer names instead of generic query title', async () => {
+  const claims = [
+    c('hdfc', 'Covers inpatient chemotherapy up to the sum insured.'),
+    c('icici', 'Covers cancer of specified severity after a waiting period.'),
+  ];
+  const result = await synthesize({
+    audit: { verdict: 'pass', issues: [], confidence: 0.9 },
+    draft: { claims, unanswered: [] },
+    intent: { format: { kind: 'table' }, subject: 'cancer treatment', topic: 'comparison' },
+    evidence: [
+      {
+        ...chunk('chunk-hdfc', 'HDFC wording'),
+        insurer: 'HDFC ERGO General Insurance Company Limited',
+        sourceFilename: 'HDFC.pdf',
+        documentType: 'POLICY_WORDING',
+      },
+      {
+        ...chunk('chunk-icici', 'ICICI wording'),
+        insurer: 'ICICI Lombard General Insurance Company Limited',
+        sourceFilename: 'ICICI.pdf',
+        documentType: 'POLICY_WORDING',
+      },
+    ],
+    queryEvidence: [
+      {
+        query: 'cancer treatment',
+        documentTitle: 'approved product comparison',
+        hits: [chunk('chunk-hdfc', 'HDFC wording'), chunk('chunk-icici', 'ICICI wording')],
+      },
+    ],
+  } as never);
+
+  assert.equal(
+    result.final?.answer,
+    [
+      'Policy | What the wording says',
+      '--- | ---',
+      'HDFC ERGO | Covers inpatient chemotherapy up to the sum insured. [1]',
+      'ICICI Lombard | Covers cancer of specified severity after a waiting period. [2]',
+    ].join('\n'),
+  );
 });
 
 // ---------- marker checks and renumbering (synthesize) ---------- //
