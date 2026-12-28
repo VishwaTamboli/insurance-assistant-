@@ -68,7 +68,13 @@ export async function keywordSearch(documentId: string, query: string, limit = 1
 // score = that sum. It uses ranks, not scores, because the two scales can't be compared.
 export async function hybridSearch(documentId: string, query: string, limit = 10): Promise<SearchHit[]> {
   const [vectorHits, keywordHits] = await Promise.all([
-    vectorSearch(documentId, query, CANDIDATES),
+    vectorSearch(documentId, query, CANDIDATES).catch((error: unknown) => {
+      console.warn(
+        '[search] vector search unavailable, falling back to keyword search:',
+        error instanceof Error ? error.message : String(error),
+      );
+      return [] as SearchHit[];
+    }),
     keywordSearch(documentId, query, CANDIDATES),
   ]);
 

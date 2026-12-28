@@ -1,7 +1,8 @@
 import http from 'node:http';
 import { answerQuestion, HttpError, parseAskBody } from './handlers/ask.ts';
 import { handleAskStream } from './handlers/stream.ts';
-import { initializeEmbeddings, isEmbeddingsReady } from '../llm/embeddings.ts';
+import { pool } from '../db/pool.ts';
+import { getEmbeddingsError, initializeEmbeddings, isEmbeddingsReady } from '../llm/embeddings.ts';
 
 // The API server: a small node:http wrapper around the LangGraph app. REST only for now —
 // the SSE endpoint (POST /api/ask/stream) plugs into the same routing in step 2.
@@ -47,6 +48,19 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(JSON.stringify(body));
 }
 
+function sanitizeDbError(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const code = 'code' in error && typeof error.code === 'string' ? error.code : null;
+    if (code) return code;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return message
+    .replace(/postgres(?:ql)?:\/\/\S+/gi, '[redacted-url]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
 async function route(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -57,7 +71,27 @@ async function route(
       sendJson(res, 405, { error: 'Use GET for /api/health.' });
       return;
     }
-    sendJson(res, 200, { status: 'ok', embeddingsReady: isEmbeddingsReady() });
+    let dbReady = false;
+    let documentCount: number | undefined;
+    let dbError: string | undefined;
+    try {
+      const result = await pool.query<{ count: number }>(
+        'SELECT COUNT(*)::int AS count FROM public.policy_documents',
+      );
+      dbReady = true;
+      documentCount = result.rows[0]?.count ?? 0;
+    } catch (error) {
+      dbError = sanitizeDbError(error);
+    }
+    const embeddingsError = getEmbeddingsError();
+    sendJson(res, 200, {
+      status: 'ok',
+      dbReady,
+      ...(documentCount !== undefined ? { documentCount } : {}),
+      ...(dbError ? { dbError } : {}),
+      embeddingsReady: isEmbeddingsReady(),
+      ...(embeddingsError ? { embeddingsError } : {}),
+    });
     return;
   }
 
@@ -105,6 +139,10 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[api] listening on http://localhost:${PORT}`);
   console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
+  if (process.env.RENDER === 'true' && process.env.DISABLE_STARTUP_EMBEDDINGS === 'true') {
+    console.log('[api] startup embedding preload disabled (DISABLE_STARTUP_EMBEDDINGS=true)');
+    return;
+  }
   void initializeEmbeddings().catch((error) => {
     console.error('[api] background embeddings init failed:', error);
   });

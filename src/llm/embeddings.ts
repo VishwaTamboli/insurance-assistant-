@@ -24,9 +24,14 @@ env.logLevel = 40; // errors only; application startup logs the important milest
 let tokenizer: PreTrainedTokenizer | null = null;
 let model: PreTrainedModel | null = null;
 let initialization: Promise<void> | null = null;
+let lastInitError: string | null = null;
 
 export function isEmbeddingsReady(): boolean {
   return Boolean(tokenizer && model);
+}
+
+export function getEmbeddingsError(): string | null {
+  return lastInitError;
 }
 
 const VALID_DTYPES = new Set(['fp32', 'fp16', 'q8', 'int8', 'uint8', 'q4', 'bnb4', 'q4f16']);
@@ -35,13 +40,15 @@ type ModelDtype = 'fp32' | 'fp16' | 'q8' | 'int8' | 'uint8' | 'q4' | 'bnb4' | 'q
 function resolveDtype(): ModelDtype {
   const configured = process.env.EMBEDDING_DTYPE?.trim();
   if (configured && VALID_DTYPES.has(configured)) return configured as ModelDtype;
-  return 'fp32';
+  // Render free-tier containers have 512 MB RAM; fp32 (1.1 GB) OOM-crashes them.
+  return process.env.RENDER === 'true' ? 'q4' : 'fp32';
 }
 
 /** Load the tokenizer and ONNX session exactly once before serving requests. */
 export function initializeEmbeddings(): Promise<void> {
   if (initialization) return initialization;
 
+  lastInitError = null;
   initialization = (async () => {
     const started = performance.now();
     const dtype = resolveDtype();
@@ -52,9 +59,11 @@ export function initializeEmbeddings(): Promise<void> {
     ]);
     tokenizer = loadedTokenizer;
     model = loadedModel;
+    lastInitError = null;
     console.log(`[embeddings] model ready in ${Math.round(performance.now() - started)}ms`);
   })().catch((error) => {
     initialization = null;
+    lastInitError = (error instanceof Error ? error.message : String(error)).slice(0, 200);
     throw error;
   });
 
@@ -67,13 +76,15 @@ export async function embedChunks(texts: string[]): Promise<number[][]> {
 
 export async function embedQuery(text: string): Promise<number[]> {
   const [vector] = await embedTexts([QUERY_PREFIX + text]);
-  void appendFile(
-    QUERY_EMBEDDINGS_LOG,
-    `${new Date().toISOString()}\nquery: ${text}\nembedding: [${vector.join(', ')}]\n\n`,
-    'utf8',
-  ).catch((error: unknown) => {
-    console.warn('[embeddings] failed to write query embedding log:', error);
-  });
+  if (process.env.RENDER !== 'true') {
+    void appendFile(
+      QUERY_EMBEDDINGS_LOG,
+      `${new Date().toISOString()}\nquery: ${text}\nembedding: [${vector.join(', ')}]\n\n`,
+      'utf8',
+    ).catch((error: unknown) => {
+      console.warn('[embeddings] failed to write query embedding log:', error);
+    });
+  }
   return vector;
 }
 
