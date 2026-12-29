@@ -15,13 +15,20 @@ const STATUS_BADGE: Record<AnswerResponse['status'], { label: string } | null> =
 export function AnswerCard({
   response,
   expandSourcesByDefault = false,
+  onOpenEstimator,
 }: {
   response: AnswerResponse;
   expandSourcesByDefault?: boolean;
+  onOpenEstimator?: (tab: 'premium' | 'claim') => void;
 }) {
   const badge = STATUS_BADGE[response.status];
   const citationPrefix = `citation-${useId().replace(/:/g, '')}`;
   const [copied, setCopied] = useState(false);
+  const showCostCta = Boolean(onOpenEstimator)
+    && response.status === 'answered'
+    && (response.intent?.topic === 'comparison'
+      || response.intent?.topic === 'cost'
+      || /premiums?|exact treatment costs?|individual premium|lowest cost/i.test(response.answer));
 
   async function copyAnswer() {
     try {
@@ -77,6 +84,23 @@ export function AnswerCard({
       )}
 
       <AnswerMarkdown text={response.answer} citationPrefix={citationPrefix} />
+
+      {showCostCta && onOpenEstimator && (
+        <div className="answer-cost-cta">
+          <div className="answer-cost-cta-text">
+            <strong>Need numbers to compare?</strong>
+            <span>Check indicative annual premiums or simulate an out-of-pocket hospital bill.</span>
+          </div>
+          <div className="answer-cost-cta-actions">
+            <button type="button" onClick={() => onOpenEstimator('premium')}>
+              Estimate Premiums
+            </button>
+            <button type="button" className="secondary" onClick={() => onOpenEstimator('claim')}>
+              Simulate Claim Bill
+            </button>
+          </div>
+        </div>
+      )}
 
       {response.citations.length > 0 && <Citations citations={response.citations} citationPrefix={citationPrefix} />}
       {response.sources.length > 0 && (

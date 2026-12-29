@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useChat } from './hooks/useChat';
 import type { ProductDocumentSelector } from './api/types';
 import { Composer } from './components/Composer';
+import { CostEstimator } from './components/CostEstimator';
 import { APPROVED_DOCUMENTS, DocumentPicker } from './components/DocumentPicker';
 import { TurnView } from './components/TurnView';
+import type { EstimatorTab } from './utils/costEstimator';
 
-type ActiveView = 'chat' | 'compare' | 'guides';
+type ActiveView = 'chat' | 'compare' | 'estimator' | 'guides';
 
 const SUGGESTIONS = [
   {
@@ -84,6 +86,7 @@ export function App() {
   const { turns, send, pending, cancel, reset } = useChat();
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeView, setActiveView] = useState<ActiveView>('chat');
+  const [estimatorTab, setEstimatorTab] = useState<EstimatorTab>('premium');
   const [selectedDoc, setSelectedDoc] = useState<ProductDocumentSelector | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [expandSources, setExpandSources] = useState(false);
@@ -122,6 +125,12 @@ export function App() {
     requestAnimationFrame(() => {
       document.getElementById(`turn-${turnId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  }
+
+  function handleOpenEstimator(tab: EstimatorTab) {
+    setEstimatorTab(tab);
+    setActiveView('estimator');
+    setMenuOpen(false);
   }
 
   const activeDocLabel = selectedDoc?.sourceFilename
@@ -178,6 +187,17 @@ export function App() {
               <path d="M4.5 7h11m0 0-3-3m3 3-3 3M15.5 13h-11m0 0 3-3m-3 3 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
             <span>Compare Policies</span>
+          </button>
+          <button
+            className={`nav-item ${activeView === 'estimator' ? 'active' : ''}`}
+            type="button"
+            onClick={() => handleOpenEstimator('premium')}
+          >
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <rect x="4" y="3" width="12" height="14" rx="2" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M7 6.5h6M7 10h2M11 10h2M7 13h2M11 13h2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <span>Cost Estimator</span>
           </button>
           <button
             className={`nav-item ${activeView === 'guides' ? 'active' : ''}`}
@@ -257,16 +277,20 @@ export function App() {
               <span className="eyebrow">
                 {activeView === 'compare'
                   ? 'SIDE-BY-SIDE ANALYSIS'
-                  : activeView === 'guides'
-                    ? 'APPROVED DOCUMENTS & GLOSSARY'
-                    : 'POLICY-GROUNDED ASSISTANT'}
+                  : activeView === 'estimator'
+                    ? 'COST & CLAIM CALCULATOR'
+                    : activeView === 'guides'
+                      ? 'APPROVED DOCUMENTS & GLOSSARY'
+                      : 'POLICY-GROUNDED ASSISTANT'}
               </span>
               <h1>
                 {activeView === 'compare'
                   ? 'Compare Policy Wordings'
-                  : activeView === 'guides'
-                    ? 'Policy Library & Guides'
-                    : 'Health Insurance Assistant'}
+                  : activeView === 'estimator'
+                    ? 'Premium & Claim Cost Estimator'
+                    : activeView === 'guides'
+                      ? 'Policy Library & Guides'
+                      : 'Health Insurance Assistant'}
               </h1>
             </div>
           </div>
@@ -305,6 +329,15 @@ export function App() {
                 ))}
               </div>
             </div>
+          )}
+
+          {activeView === 'estimator' && (
+            <CostEstimator
+              activeTab={estimatorTab}
+              onTabChange={setEstimatorTab}
+              onVerifyInChat={(question, document) => handleAsk(question, document)}
+              pending={pending}
+            />
           )}
 
           {activeView === 'guides' && (
@@ -420,6 +453,7 @@ export function App() {
                     turn={turn}
                     onCancel={cancel}
                     expandSourcesByDefault={expandSources}
+                    onOpenEstimator={handleOpenEstimator}
                   />
                 </div>
               ))}

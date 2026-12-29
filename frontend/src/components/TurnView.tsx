@@ -9,9 +9,10 @@ interface Props {
   turn: ChatTurn;
   onCancel: () => void;
   expandSourcesByDefault?: boolean;
+  onOpenEstimator?: (tab: 'premium' | 'claim') => void;
 }
 
-export function TurnView({ turn, onCancel, expandSourcesByDefault = false }: Props) {
+export function TurnView({ turn, onCancel, expandSourcesByDefault = false, onOpenEstimator }: Props) {
   return (
     <div className="turn">
       <div className="user-message-wrap">
@@ -40,7 +41,11 @@ export function TurnView({ turn, onCancel, expandSourcesByDefault = false }: Pro
         )}
         {turn.error && <div className="error-note">{turn.error}</div>}
         {turn.response && (
-          <AnswerCard response={turn.response} expandSourcesByDefault={expandSourcesByDefault} />
+          <AnswerCard
+            response={turn.response}
+            expandSourcesByDefault={expandSourcesByDefault}
+            onOpenEstimator={onOpenEstimator}
+          />
         )}
       </div>
     </div>

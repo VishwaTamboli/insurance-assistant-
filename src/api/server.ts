@@ -1,6 +1,12 @@
 import http from 'node:http';
 import { answerQuestion, HttpError, parseAskBody } from './handlers/ask.ts';
 import { handleAskStream } from './handlers/stream.ts';
+import {
+  estimatePremiums,
+  simulateClaimCost,
+  type CityZone,
+  type FamilyType,
+} from '../cost/estimator.ts';
 import { pool } from '../db/pool.ts';
 import { ensureDatabaseReady, getBootstrapStatus } from '../db/bootstrap.ts';
 import { listApprovedProductDocuments } from '../retrieval/product-document.ts';
@@ -149,7 +155,78 @@ async function route(
     return;
   }
 
-  sendJson(res, 404, { error: 'Not found. Available routes: GET /api/health, POST /api/ask, POST /api/ask/stream.' });
+  if (pathname === '/api/cost/premium') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Use POST for /api/cost/premium.' });
+      return;
+    }
+    const body = await readJsonBody(req);
+    if (typeof body !== 'object' || body === null) {
+      throw new HttpError(400, 'Request body must be a JSON object.');
+    }
+    const data = body as Record<string, unknown>;
+    const age = Number(data.age);
+    const sumInsuredLakhs = Number(data.sumInsuredLakhs);
+    const voluntaryCopayPercent = Number(data.voluntaryCopayPercent ?? 0);
+    if (!Number.isFinite(age) || !Number.isFinite(sumInsuredLakhs) || !Number.isFinite(voluntaryCopayPercent)) {
+      throw new HttpError(400, 'age, sumInsuredLakhs, and voluntaryCopayPercent must be valid numbers.');
+    }
+    const zone = typeof data.zone === 'string' ? (data.zone as CityZone) : 'tier1';
+    const familyType = typeof data.familyType === 'string' ? (data.familyType as FamilyType) : 'individual';
+    sendJson(res, 200, estimatePremiums({ age, sumInsuredLakhs, zone, familyType, voluntaryCopayPercent }));
+    return;
+  }
+
+  if (pathname === '/api/cost/claim') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { error: 'Use POST for /api/cost/claim.' });
+      return;
+    }
+    const body = await readJsonBody(req);
+    if (typeof body !== 'object' || body === null) {
+      throw new HttpError(400, 'Request body must be a JSON object.');
+    }
+    const data = body as Record<string, unknown>;
+    const hospitalBill = Number(data.hospitalBill);
+    const sumInsured = Number(data.sumInsured);
+    const ambulanceExpense = Number(data.ambulanceExpense ?? 0);
+    const consumablesPercent = Number(data.consumablesPercent ?? 0);
+    const voluntaryCopayPercent = Number(data.voluntaryCopayPercent ?? 0);
+    const deductible = Number(data.deductible ?? 0);
+    if (
+      !Number.isFinite(hospitalBill)
+      || !Number.isFinite(sumInsured)
+      || !Number.isFinite(ambulanceExpense)
+      || !Number.isFinite(consumablesPercent)
+      || !Number.isFinite(voluntaryCopayPercent)
+      || !Number.isFinite(deductible)
+    ) {
+      throw new HttpError(400, 'Numeric claim simulation fields must be valid numbers.');
+    }
+    sendJson(
+      res,
+      200,
+      simulateClaimCost({
+        hospitalBill,
+        sumInsured,
+        ambulanceExpense,
+        consumablesPercent,
+        voluntaryCopayPercent,
+        deductible,
+        higherZoneTreatment: Boolean(data.higherZoneTreatment),
+        hasConsumablesRider: Boolean(data.hasConsumablesRider),
+      }),
+    );
+    return;
+  }
+
+  sendJson(
+    res,
+    404,
+    {
+      error: 'Not found. Available routes: GET /api/health, POST /api/ask, POST /api/ask/stream, POST /api/cost/premium, POST /api/cost/claim.',
+    },
+  );
 }
 
 const server = http.createServer((req, res) => {
