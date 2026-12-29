@@ -94,24 +94,38 @@ export async function synthesize(state: GraphState): Promise<GraphUpdate> {
     `the audited claims rendered deterministically with ${final.citations.length} citations`);
 }
 
+const QUESTION_ASKS_COST_OR_RANKING = /\b(cost|costs|price|pricing|premium|premiums|cheap|cheaper|cheapest|affordable|expensive|low|lowest|best|recommend|consider|how much|pay|rupee|inr|rs\.?|₹|lakh)\b/i;
+const GENERIC_COST_UNANSWERED = /\b(premiums?|exact treatment costs?|pricing|treatment costs?)\b/i;
+
 export function unavailablePart(state: GraphState): string {
+  const question = (state.question ?? '').trim();
+  const asksCostOrRanking = question.length === 0 || QUESTION_ASKS_COST_OR_RANKING.test(question);
   const ignored = new Set([
-    state.question ?? '',
+    question,
     ...(state.queries ?? []),
     ...(state.queryEvidence ?? []).map(({ query }) => query),
   ].map((s) => s.trim().toLowerCase()));
   const seen = new Set<string>();
   const parts: string[] = [];
+  let sawDuplicateQueryEntry = false;
+
   for (const raw of state.draft?.unanswered ?? []) {
     const cleaned = raw.trim().replace(/\s+/g, ' ');
     const key = cleaned.toLowerCase();
-    if (!cleaned || ignored.has(key) || seen.has(key)) continue;
+    if (!cleaned || seen.has(key)) continue;
+    if (ignored.has(key)) {
+      sawDuplicateQueryEntry = true;
+      continue;
+    }
+    if (!asksCostOrRanking && GENERIC_COST_UNANSWERED.test(cleaned)) {
+      continue;
+    }
     seen.add(key);
     parts.push(cleaned);
   }
   return parts.length > 0
     ? `The policy does not specify: ${parts.join('; ')}`
-    : state.draft?.unanswered?.length
+    : sawDuplicateQueryEntry
       ? 'The policy does not specify the remaining part of this question.'
       : '';
 }

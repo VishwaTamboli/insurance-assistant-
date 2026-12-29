@@ -145,3 +145,36 @@ test('catalog synthesis renders a clean table of approved documents', async () =
   assert.match(result.final?.answer ?? '', /SBI General \| Health Alpha \| Customer Info Sheet \(CIS\) \| SBI CIS\.pdf/);
   assert.deepEqual(result.final?.citations, []);
 });
+
+test('suppresses unrequested premium/cost disclaimers on non-cost questions', async () => {
+  const result = await synthesize({
+    question: 'Within what period does the SBI General wording say the company will settle or reject a claim?',
+    audit: { verdict: 'pass', issues: [], confidence: 0.95 },
+    draft: {
+      claims: [{ text: 'SBI General settles or rejects a claim within 15 days.', chunkIds: ['sbi-1'], quote: 'within 15 days' }],
+      unanswered: ['Policy premiums and exact treatment costs.'],
+    },
+    queries: ['claim settlement'],
+    queryEvidence: [],
+    evidence: [{ id: 'sbi-1', section: 'Claims', content: 'within 15 days', score: 1 }],
+    intent: { subject: 'claim settlement', topic: 'coverage', aspects: ['coverage'], format: { kind: 'direct' } },
+  } as never);
+  assert.match(result.final?.answer ?? '', /15 days/);
+  assert.doesNotMatch(result.final?.answer ?? '', /does not specify|premium/i);
+});
+
+test('keeps unavailable premium/cost note when the customer explicitly asks about cost', async () => {
+  const result = await synthesize({
+    question: 'Which policy is best for cancer treatment with low cost?',
+    audit: { verdict: 'pass', issues: [], confidence: 0.9 },
+    draft: {
+      claims: [{ text: 'HDFC ERGO covers cancer of specified severity.', chunkIds: ['hdfc-1'], quote: 'cancer of specified severity' }],
+      unanswered: ['Policy premiums and exact treatment costs.'],
+    },
+    queries: ['cancer treatment'],
+    queryEvidence: [],
+    evidence: [{ id: 'hdfc-1', section: 'Cancer', content: 'cancer of specified severity', score: 1 }],
+    intent: { subject: 'cancer treatment', topic: 'comparison', aspects: ['comparison'], format: { kind: 'direct' } },
+  } as never);
+  assert.match(result.final?.answer ?? '', /does not specify: Policy premiums and exact treatment costs\./);
+});
