@@ -95,7 +95,7 @@ function classifyQuestion(question: string): { topic: string; outOfScope: boolea
 // catalog requests and must never borrow the previous turn's subject as a follow-up.
 export function isPolicyCatalogRequest(question: string): boolean {
   const q = question.trim().toLowerCase().replace(/[?!.]+$/, '').trim();
-  return /^(?:please\s+)?(?:(?:can you |could you )?(?:list|show|give me|tell me|what are|which are|display|see|name)\s+)?(?:all\s+)?(?:the\s+)?(?:available\s+|approved\s+|supported\s+)?(?:health\s+)?(?:insurance\s+)?(?:policies|plans|insurers|policy documents|documents)(?:\s+(?:available|here|you have|do you have|are available|are there|you support|covered))?$/.test(q)
+  return /^(?:please\s+)?(?:(?:can you |could you )?(?:(?:a\s+)?list\s+of\s+|(?:list|show|give me|tell me|what are|which are|display|see|name)\s+(?:a\s+list\s+of\s+)?)?)?(?:all\s+)?(?:the\s+)?(?:available\s+|approved\s+|supported\s+)?(?:health\s+)?(?:insurance\s+)?(?:policies|plans|insurers|policy documents|documents)(?:\s+(?:available|here|you have|do you have|are available|are there|you support|covered))?$/.test(q)
     || /\b(?:what|which)\s+(?:health\s+)?(?:insurance\s+)?(?:policies|plans|insurers|documents)\s+(?:do you have|are available|can you|do you support|do you cover|are supported)\b/.test(q);
 }
 
@@ -218,7 +218,7 @@ const STOP_WORDS = new Set([
   'qualify', 'limit', 'limits', 'maximum', 'excess', 'deductible', 'cost', 'costs', 'points', 'point', 'key', 'main',
   'steps', 'step', 'example', 'details', 'first', 'second', 'third', 'fourth', 'fifth', 'make', 'made', 'only',
   'requirement', 'requirements', 'enrol', 'enrolment', 'enroll', 'enrollment', 'join', 'membership', 'member', 'of', 'plan',
-  'policy', 'policies', 'available', 'provides', 'highest', 'lowest', 'best', 'most', 'least',
+  'policy', 'policies', 'wording', 'wordings', 'available', 'provides', 'highest', 'lowest', 'best', 'most', 'least',
   'low', 'high', 'cheap', 'cheaper', 'cheapest', 'affordable', 'expensive', 'better', 'good', 'top', 'tier',
   'pre', 'just',
   'up', 'us', 'use', 'want', 'was', 'way', 'we', 'were', 'what', 'when', 'where', 'which', 'while', 'who', 'why',

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Audit, GraphState, GraphUpdate } from '../state.ts';
-import { AUDIT_CHAT_MODEL, auditChatModel, llmAttemptConfig, logModelTiming } from '../../llm/chat.ts';
+import { auditChatModel, auditModelName, llmAttemptConfig, logModelTiming } from '../../llm/chat.ts';
 import { quoteIsReal } from './quote-check.ts';
 import { log } from './log.ts';
 
@@ -57,7 +57,7 @@ export async function auditDraft(
   } catch (error) {
     return providerUnavailable(error, claims.length);
   }
-  logModelTiming('auditDraft', AUDIT_CHAT_MODEL, SYSTEM_PROMPT.length + humanPrompt.length, parsed, started);
+  logModelTiming('auditDraft', auditModelName(), SYSTEM_PROMPT.length + humanPrompt.length, parsed, started);
 
   // Issues the model may not know about: a quote it never checked against the chunk text
   // (the researcher already drops most of these, but the check is cheap and final).

@@ -13,6 +13,15 @@ export const AUDIT_CHAT_MODEL = 'openai/gpt-oss-120b';
 export const RESEARCH_MAX_OUTPUT_TOKENS = 2048;
 export const AUDIT_MAX_OUTPUT_TOKENS = 1024;
 
+function fallbackGeminiAuditModel(): string {
+  const configured = process.env.AUDIT_CHAT_MODEL?.trim();
+  return configured && configured.startsWith('gemini') ? configured : CHAT_MODEL;
+}
+
+export function auditModelName(): string {
+  return process.env.GROQ_API_KEY?.trim() ? AUDIT_CHAT_MODEL : fallbackGeminiAuditModel();
+}
+
 // A model attempt should not hold an SSE run forever. LangGraph's node retry policy
 // still gets to retry transient failures, while this bounds the time spent on any one
 // provider call (and lets the client receive a useful error/progress conclusion).
@@ -23,7 +32,7 @@ export function llmAttemptConfig(): { signal: AbortSignal } {
 }
 
 let cached: ChatGoogleGenerativeAI | null = null;
-let cachedAudit: ChatOpenAI | null = null;
+let cachedAudit: ChatOpenAI | ChatGoogleGenerativeAI | null = null;
 
 // One shared instance (the wrapper keeps its own connection pool). Created on first use,
 // so importing modules that depend on this file — including the unit tests for the pure
@@ -40,15 +49,27 @@ export function chatModel(): ChatGoogleGenerativeAI {
   return cached;
 }
 
-export function auditChatModel(): ChatOpenAI {
+export function auditChatModel(): ChatOpenAI | ChatGoogleGenerativeAI {
   if (!cachedAudit) {
-    cachedAudit = new ChatOpenAI({
-      apiKey: config.groqApiKey,
-      model: AUDIT_CHAT_MODEL,
-      temperature: 0,
-      maxTokens: AUDIT_MAX_OUTPUT_TOKENS,
-      configuration: { baseURL: 'https://api.groq.com/openai/v1' },
-    });
+    const groqKey = process.env.GROQ_API_KEY?.trim();
+    if (groqKey) {
+      cachedAudit = new ChatOpenAI({
+        apiKey: groqKey,
+        model: AUDIT_CHAT_MODEL,
+        temperature: 0,
+        maxTokens: AUDIT_MAX_OUTPUT_TOKENS,
+        configuration: { baseURL: 'https://api.groq.com/openai/v1' },
+      });
+    } else {
+      const fallbackModel = fallbackGeminiAuditModel();
+      console.log(`[llm] GROQ_API_KEY not set; using Gemini (${fallbackModel}) for auditDraft`);
+      cachedAudit = new ChatGoogleGenerativeAI({
+        apiKey: config.googleApiKey,
+        model: fallbackModel,
+        temperature: 0,
+        maxOutputTokens: AUDIT_MAX_OUTPUT_TOKENS,
+      });
+    }
   }
   return cachedAudit;
 }

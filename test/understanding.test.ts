@@ -396,3 +396,18 @@ test('comparison question drops noise adjectives like low and cost from subject'
   assert.equal(result.topic, 'comparison');
   assert.equal(result.subject, 'cancer treatment');
 });
+
+test('list of policies phrases classify as catalog without follow-up context', () => {
+  for (const question of ['list of policies', 'show a list of available policies', 'list of all approved policies']) {
+    const result = understood(question, [{ question: 'Compare the available policy wordings', answer: 'Comparison.' }]);
+    assert.equal(result.topic, 'catalog', question);
+    assert.equal(result.followUp, false, question);
+  }
+});
+
+test('compare available policy wordings leaves subject empty', () => {
+  const result = understood('Compare the available policy wordings');
+  assert.equal(result.topic, 'comparison');
+  assert.equal(result.subject, '');
+  assert.equal(result.format.kind, 'table');
+});
