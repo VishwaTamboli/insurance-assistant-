@@ -16,12 +16,17 @@ let model: PreTrainedModel | null = null;
 let initialization: Promise<void> | null = null;
 let lastInitError: string | null = null;
 
+function isCloudHost(): boolean {
+  return process.env.RENDER === 'true' || Boolean(process.env.VERCEL);
+}
+
 /**
- * Local ONNX embeddings (~1.1 GB fp32 or >512 MB runtime with q4) exceed Render Free Tier RAM.
- * Enabled by default locally; on Render only enabled when ENABLE_LOCAL_EMBEDDINGS=true.
+ * Local ONNX embeddings (~1.1 GB fp32 or >512 MB runtime with q4) exceed Render Free Tier RAM
+ * and Vercel's 250 MB serverless bundle limit. Enabled by default locally; on cloud hosts
+ * only enabled when ENABLE_LOCAL_EMBEDDINGS=true.
  */
 export function shouldUseLocalEmbeddings(): boolean {
-  if (process.env.RENDER === 'true') {
+  if (isCloudHost()) {
     return process.env.ENABLE_LOCAL_EMBEDDINGS === 'true';
   }
   return true;
@@ -51,7 +56,9 @@ export function initializeEmbeddings(): Promise<void> {
   lastInitError = null;
   initialization = (async () => {
     const started = performance.now();
-    const { AutoModel, AutoTokenizer, env } = await import('@huggingface/transformers');
+    // Computed specifier prevents bundlers/nft on Vercel from tracing onnxruntime-node (~287 MB).
+    const transformersPkg = '@huggingface/' + 'transformers';
+    const { AutoModel, AutoTokenizer, env } = (await import(transformersPkg)) as typeof import('@huggingface/transformers');
     // Keep model files outside node_modules and reuse them across process restarts.
     env.cacheDir = resolve(process.env.EMBEDDING_CACHE_DIR ?? '.cache/transformers');
     env.logLevel = 40; // errors only; application startup logs the important milestones.
@@ -81,7 +88,7 @@ export async function embedChunks(texts: string[]): Promise<number[][]> {
 
 export async function embedQuery(text: string): Promise<number[]> {
   const [vector] = await embedTexts([QUERY_PREFIX + text]);
-  if (process.env.RENDER !== 'true') {
+  if (!isCloudHost()) {
     void appendFile(
       QUERY_EMBEDDINGS_LOG,
       `${new Date().toISOString()}\nquery: ${text}\nembedding: [${vector.join(', ')}]\n\n`,

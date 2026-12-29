@@ -50,7 +50,7 @@ export function StageTrail({
             <span aria-hidden className="stage-spinner" />
             <span className="stage-label">
               {slowConnect
-                ? 'Waking up the PolicyBridge server (first request after idle can take ~30–60s)…'
+                ? 'Searching and verifying policy wording…'
                 : 'Connecting to PolicyBridge…'}
             </span>
           </div>

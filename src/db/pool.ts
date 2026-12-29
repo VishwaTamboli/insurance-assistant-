@@ -17,8 +17,12 @@ function shouldUseSsl(connectionString: string): boolean {
 
 // One connection pool for the whole process. Cloud Postgres hosts use TLS automatically
 // while local Docker Postgres (localhost/127.0.0.1) connects without SSL.
+// Vercel serverless instances use smaller pools and shorter idle timeouts.
 const connectionString = config.databaseUrl;
+const isServerless = Boolean(process.env.VERCEL);
+
 export const pool = new pg.Pool({
   connectionString,
   ...(shouldUseSsl(connectionString) ? { ssl: { rejectUnauthorized: false } } : {}),
+  ...(isServerless ? { max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000 } : {}),
 });
