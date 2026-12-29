@@ -2,6 +2,8 @@ import http from 'node:http';
 import { answerQuestion, HttpError, parseAskBody } from './handlers/ask.ts';
 import { handleAskStream } from './handlers/stream.ts';
 import { pool } from '../db/pool.ts';
+import { ensureDatabaseReady, getBootstrapStatus } from '../db/bootstrap.ts';
+import { listApprovedProductDocuments } from '../retrieval/product-document.ts';
 import {
   getEmbeddingsError,
   initializeEmbeddings,
@@ -90,6 +92,7 @@ async function route(
     }
     let dbReady = false;
     let documentCount: number | undefined;
+    let approvedDocumentCount = 0;
     let dbError: string | undefined;
     try {
       const result = await pool.query<{ count: number }>(
@@ -100,12 +103,23 @@ async function route(
     } catch (error) {
       dbError = sanitizeDbError(error);
     }
+    if (dbReady) {
+      try {
+        approvedDocumentCount = (await listApprovedProductDocuments()).length;
+      } catch {
+        approvedDocumentCount = 0;
+      }
+    }
     const useLocal = shouldUseLocalEmbeddings();
     const embeddingsError = getEmbeddingsError();
+    const bootstrap = getBootstrapStatus();
     sendJson(res, 200, {
       status: 'ok',
       dbReady,
       ...(documentCount !== undefined ? { documentCount } : {}),
+      approvedDocumentCount,
+      bootstrapReady: bootstrap.ready,
+      ...(bootstrap.error ? { bootstrapError: bootstrap.error } : {}),
       ...(dbError ? { dbError } : {}),
       searchMode: useLocal ? 'hybrid' : 'keyword',
       embeddingsReady: isEmbeddingsReady(),
@@ -158,6 +172,9 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[api] listening on http://localhost:${PORT}`);
   console.log('[api] routes: GET /api/health, POST /api/ask, POST /api/ask/stream');
+  void ensureDatabaseReady().catch((error) => {
+    console.error('[api] database bootstrap failed:', error);
+  });
   if (!shouldUseLocalEmbeddings()) {
     console.log('[api] running in low-memory keyword search mode (set ENABLE_LOCAL_EMBEDDINGS=true on instances with >=2GB RAM)');
     return;

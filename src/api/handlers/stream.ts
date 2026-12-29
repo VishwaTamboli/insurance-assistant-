@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Overwrite } from '@langchain/langgraph';
 import type { OverwriteValue } from '@langchain/langgraph';
 import { app } from '../../graph/graph.ts';
+import { ensureDatabaseReady } from '../../db/bootstrap.ts';
 import type { GraphState, GraphUpdate } from '../../graph/state.ts';
 import { addRevisions, mergeEvidence } from '../../graph/state.ts';
 import type { AnswerRequest } from '../types.ts';
@@ -61,6 +62,7 @@ export async function handleAskStream(
   let failed = false; // set when an error event was sent: no final event after that
 
   try {
+    await ensureDatabaseReady();
     // Keep stream creation inside the same error boundary as iteration. LangGraph can
     // fail before returning an async iterable (for example on a database connection or
     // provider setup error); headers have already been sent, so that failure must become

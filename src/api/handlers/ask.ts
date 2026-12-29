@@ -1,4 +1,5 @@
 import { app } from '../../graph/graph.ts';
+import { ensureDatabaseReady } from '../../db/bootstrap.ts';
 import type { GraphState } from '../../graph/state.ts';
 import type { AnswerRequest, AnswerResponse, AnswerStatus, HistoryTurn } from '../types.ts';
 import { APPROVED_PDF_SOURCES, type ProductDocumentSelector, type ProductDocumentType } from '../../retrieval/product-document.ts';
@@ -145,6 +146,7 @@ function toGraphHistory(history: HistoryTurn[]) {
 
 // One run of the graph per question, the same way try-graph.ts invokes it.
 export async function answerQuestion(input: AnswerRequest): Promise<AnswerResponse> {
+  await ensureDatabaseReady();
   const state = await app.invoke(graphInputOf(input));
   return mapStateToResponse(state);
 }
